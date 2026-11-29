@@ -559,8 +559,18 @@ export default function App() {
         writeStoredActivity(cred.user.uid, now);
       }
     } catch (e) {
+      const code = (e as { code?: string })?.code || '';
       const msg = (e as Error).message || 'Sign-in cancelled or failed.';
-      if (!msg.includes('popup-closed-by-user')) {
+      if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+        const host = window.location.hostname || 'this domain';
+        setAuthError(
+          `Domain "${host}" is not authorized for Google Sign-In yet. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`
+        );
+      } else if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+        setAuthError(
+          'Your browser blocked the Google Sign-In popup. Allow popups for this site and try again.'
+        );
+      } else if (!msg.includes('popup-closed-by-user')) {
         setAuthError(msg);
       }
     } finally {

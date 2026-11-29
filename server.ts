@@ -2,18 +2,50 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type, type GenerateContentResponse } from '@google/genai';
 import * as cheerio from 'cheerio';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response as ExpressResponse } from 'express';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { createServer as createViteServer } from 'vite';
+import {
+  getActiveSqliteEngine,
+  initSqliteEngine,
+  openSqliteDatabase,
+  type SqliteDatabase,
+} from './server/sqliteCompat';
 
-dotenv.config();
+function resolveAppRoot(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [here, path.resolve(here, '..'), process.cwd()];
+  for (const dir of candidates) {
+    if (
+      fs.existsSync(path.join(dir, 'package.json')) ||
+      fs.existsSync(path.join(dir, 'firebase-applet-config.json'))
+    ) {
+      return dir;
+    }
+  }
+  return process.cwd();
+}
 
-const PORT = Number(process.env.PORT || 3000);
+const APP_ROOT = resolveAppRoot();
+dotenv.config({ path: path.join(APP_ROOT, '.env') });
+
+const RAW_PORT = (process.env.PORT || '').trim();
+const LISTEN_TARGET: number | string =
+  RAW_PORT && /^\d+$/.test(RAW_PORT)
+    ? Number(RAW_PORT)
+    : RAW_PORT
+      ? RAW_PORT
+      : 3000;
+const APP_BASE_PATH = (() => {
+  const raw = (process.env.APP_BASE_PATH || '').trim();
+  if (!raw || raw === '/') return '';
+  return `/${raw.replace(/^\/+|\/+$/g, '')}`;
+})();
+
 const LEGACY_OWNER_EMAIL = 'syedshazanrizvi@gmail.com';
 const DEFAULT_WHATSAPP_NUMBER = '255676252116';
 const MEMBERSHIP_DURATION_DAYS = 30;
@@ -23,7 +55,10 @@ const ADMIN_EMAIL_SET = new Set<string>(
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean)
 );
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const CONFIGURED_DATA_DIR = (process.env.FINANCEDESK_DATA_DIR || process.env.DATA_DIR || '').trim();
+const DATA_DIR = CONFIGURED_DATA_DIR
+  ? path.resolve(APP_ROOT, CONFIGURED_DATA_DIR)
+  : path.join(APP_ROOT, 'data');
 const USERS_DATA_DIR = path.join(DATA_DIR, 'users');
 const PLATFORM_DB_PATH = path.join(DATA_DIR, 'platform.db');
 const MEMBERS_DB_PATH = path.join(DATA_DIR, 'members.db');
@@ -62,12 +97,18 @@ const VALID_SOURCES = new Set([
 
 // Initialize Firebase Admin (projectId only — verifyIdToken requires no IAM role)
 function initFirebaseAdmin() {
-  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-  const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as { projectId?: string };
-  if (!raw.projectId || raw.projectId === 'remixed-project-id') {
+  const envProjectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
+  const configPath = path.join(APP_ROOT, 'firebase-applet-config.json');
+  let fileProjectId = '';
+  if (fs.existsSync(configPath)) {
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as { projectId?: string };
+    fileProjectId = (raw.projectId || '').trim();
+  }
+  const projectId = envProjectId || fileProjectId;
+  if (!projectId || projectId === 'remixed-project-id') {
     throw new Error('Firebase projectId is missing in firebase-applet-config.json');
   }
-  return getApps().length ? getApp() : initializeApp({ projectId: raw.projectId });
+  return getApps().length ? getApp() : initializeApp({ projectId });
 }
 
 const adminApp = initFirebaseAdmin();
@@ -76,7 +117,7 @@ interface UserContext {
   uid: string;
   email: string;
   displayName: string;
-  db: DatabaseSync;
+  db: SqliteDatabase;
   receiptsDir: string;
 }
 
@@ -88,10 +129,10 @@ function isValidUid(uid: string): boolean {
   return /^[a-zA-Z0-9_-]{1,128}$/.test(uid);
 }
 
-const userDbCache = new Map<string, DatabaseSync>();
-const dbToEmailMap = new WeakMap<DatabaseSync, string>();
-let platformDbInstance: DatabaseSync | null = null;
-let membersDbInstance: DatabaseSync | null = null;
+const userDbCache = new Map<string, SqliteDatabase>();
+const dbToEmailMap = new WeakMap<SqliteDatabase, string>();
+let platformDbInstance: SqliteDatabase | null = null;
+let membersDbInstance: SqliteDatabase | null = null;
 
 function addDaysIso(base: string | Date, days: number): string {
   const baseMs = typeof base === 'string' ? Date.parse(base) : base.getTime();
@@ -108,11 +149,11 @@ function computeDaysRemaining(expiresAt: string): number | null {
   return Math.ceil(diff / MS_PER_DAY);
 }
 
-function getPlatformDb(): DatabaseSync {
+function getPlatformDb(): SqliteDatabase {
   if (platformDbInstance) return platformDbInstance;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(PLATFORM_QR_DIR, { recursive: true });
-  const pdb = new DatabaseSync(PLATFORM_DB_PATH);
+  const pdb = openSqliteDatabase(PLATFORM_DB_PATH);
   pdb.exec(`
     CREATE TABLE IF NOT EXISTS platform_config (
       k TEXT PRIMARY KEY,
@@ -148,10 +189,10 @@ interface MemberSqlRow {
 }
 
 // Dedicated SQL database for essential member records & membership status only (no financial data)
-function getMembersDb(): DatabaseSync {
+function getMembersDb(): SqliteDatabase {
   if (membersDbInstance) return membersDbInstance;
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const mdb = new DatabaseSync(MEMBERS_DB_PATH);
+  const mdb = openSqliteDatabase(MEMBERS_DB_PATH);
   mdb.exec(`
     CREATE TABLE IF NOT EXISTS members (
       email TEXT PRIMARY KEY,
@@ -239,7 +280,7 @@ function getMembersDb(): DatabaseSync {
   return mdb;
 }
 
-function enforceMemberExpiryRow(mdb: DatabaseSync, row: MemberSqlRow): MemberSqlRow {
+function enforceMemberExpiryRow(mdb: SqliteDatabase, row: MemberSqlRow): MemberSqlRow {
   if (row.membership_status !== 'pro') return row;
   const fallbackBase = row.paid_at || row.created_at || new Date().toISOString();
   const effectiveExpiresAt =
@@ -365,7 +406,7 @@ function syncMemberOnAuth(
   uid: string,
   email: string,
   displayName: string,
-  userDb: DatabaseSync
+  userDb: SqliteDatabase
 ): void {
   const normEmail = email.trim().toLowerCase();
   if (!normEmail) return;
@@ -549,7 +590,7 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
+function ensureColumn(db: SqliteDatabase, table: string, column: string, definition: string): void {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
   if (!cols.some((c) => c.name === column)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
@@ -744,10 +785,10 @@ function initDatabase(
   dbPath: string,
   receiptsDir: string,
   options?: { seedFixedStarter?: boolean; email?: string }
-): DatabaseSync {
+): SqliteDatabase {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   fs.mkdirSync(receiptsDir, { recursive: true });
-  const db = new DatabaseSync(dbPath);
+  const db = openSqliteDatabase(dbPath);
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS transactions (
@@ -889,7 +930,7 @@ function initDatabase(
   return db;
 }
 
-function seedStarterHoldings(db: DatabaseSync, includeFixedStarter = false): void {
+function seedStarterHoldings(db: SqliteDatabase, includeFixedStarter = false): void {
   const today = todayIso();
   const existsStmt = db.prepare('SELECT id FROM holdings WHERE LOWER(symbol) = LOWER(?)');
   const insertStmt = db.prepare(`
@@ -989,7 +1030,7 @@ function seedStarterHoldings(db: DatabaseSync, includeFixedStarter = false): voi
   }
 }
 
-function getSettings(database: DatabaseSync) {
+function getSettings(database: SqliteDatabase) {
   const rows = database.prepare('SELECT k, v FROM settings').all() as Array<{ k: string; v: string }>;
   const map = new Map(rows.map((r) => [r.k, r.v]));
   let monthlyFixedExpenses: MonthlyFixedExpenseItem[] = getDefaultMonthlyFixedExpenses(false);
@@ -1085,7 +1126,7 @@ function getSettings(database: DatabaseSync) {
 }
 
 function requireProPlan(
-  database: DatabaseSync,
+  database: SqliteDatabase,
   res: ExpressResponse,
   featureLabel: string
 ): boolean {
@@ -1098,7 +1139,7 @@ function requireProPlan(
   return false;
 }
 
-function getSnapshot(database: DatabaseSync) {
+function getSnapshot(database: SqliteDatabase) {
   const balRows = database
     .prepare('SELECT section, type, amount FROM balance')
     .all() as Array<{ section: string; type: string; amount: number }>;
@@ -1162,7 +1203,7 @@ function getSnapshot(database: DatabaseSync) {
   };
 }
 
-function getRunway(database: DatabaseSync) {
+function getRunway(database: SqliteDatabase) {
   const cashRow = database
     .prepare(
       "SELECT COALESCE(SUM(amount), 0) AS cash FROM balance WHERE section = 'current_asset' AND type IN ('Cash in bank', 'Cash in hand')"
@@ -1188,7 +1229,7 @@ function getRunway(database: DatabaseSync) {
   };
 }
 
-function getFullState(database: DatabaseSync) {
+function getFullState(database: SqliteDatabase) {
   const balance = database
     .prepare('SELECT id, section, name, amount, date, type FROM balance ORDER BY section, name, id DESC')
     .all();
@@ -2274,7 +2315,7 @@ function safeResolveReceiptPath(receiptsDir: string, receiptId: string): string 
   return resolved;
 }
 
-function deleteReceiptFileIfUnused(database: DatabaseSync, receiptsDir: string, receiptId: string): void {
+function deleteReceiptFileIfUnused(database: SqliteDatabase, receiptsDir: string, receiptId: string): void {
   if (!receiptId) return;
   const used = database
     .prepare('SELECT COUNT(*) AS c FROM transactions WHERE receipt_id = ?')
@@ -2293,6 +2334,7 @@ function deleteReceiptFileIfUnused(database: DatabaseSync, receiptsDir: string, 
 
 // ----------------------------------------------------------------------------- Express App
 async function startServer() {
+  const sqliteEngine = await initSqliteEngine();
   getMembersDb();
   sweepExpiredMembers();
   const expirySweepTimer = setInterval(() => {
@@ -2305,7 +2347,28 @@ async function startServer() {
   expirySweepTimer.unref();
 
   const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '8mb' }));
+
+  if (APP_BASE_PATH) {
+    app.use((req, _res, next) => {
+      if (req.url === APP_BASE_PATH || req.url.startsWith(`${APP_BASE_PATH}/`)) {
+        req.url = req.url.slice(APP_BASE_PATH.length) || '/';
+      }
+      next();
+    });
+  }
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      status: 'healthy',
+      sqliteEngine,
+      nodeVersion: process.version,
+      uptimeSeconds: Math.round(process.uptime()),
+    });
+  });
 
   app.use('/api', (req, res, next) => {
     void requireUserAuth(req, res, next);
@@ -4393,14 +4456,24 @@ Extract every transaction or financial position from the provided bank, mobile m
     });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const distDir = path.join(APP_ROOT, 'dist');
+  const distIndex = path.join(distDir, 'index.html');
+  const isRunningTsSource =
+    path.basename(fileURLToPath(import.meta.url)).endsWith('.ts') &&
+    process.argv.some((arg) => arg.endsWith('.ts'));
+  const useProductionStatic =
+    process.env.NODE_ENV === 'production' ||
+    (!isRunningTsSource && fs.existsSync(distIndex));
+
+  if (!useProductionStatic) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
+      root: APP_ROOT,
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(
       express.static(distDir, {
         setHeaders(res, filePath) {
@@ -4410,15 +4483,54 @@ Extract every transaction or financial position from the provided bank, mobile m
         },
       })
     );
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API route not found' });
+        return;
+      }
+      if (!fs.existsSync(distIndex)) {
+        res
+          .status(503)
+          .type('text/plain')
+          .send('FinanceDesk build output is missing. Run "npm run build" before starting the server.');
+        return;
+      }
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(distIndex);
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`FinanceDesk server running on http://0.0.0.0:${PORT}`);
-  });
+  const isPassenger = typeof (globalThis as { PhusionPassenger?: unknown }).PhusionPassenger !== 'undefined';
+  const onListen = () => {
+    console.log(
+      `FinanceDesk server running (${useProductionStatic ? 'production' : 'development'}, ${getActiveSqliteEngine()}) on ${
+        typeof LISTEN_TARGET === 'number' ? `http://0.0.0.0:${LISTEN_TARGET}` : LISTEN_TARGET
+      }`
+    );
+  };
+
+  const server =
+    isPassenger || typeof LISTEN_TARGET === 'string'
+      ? app.listen(LISTEN_TARGET, onListen)
+      : app.listen(LISTEN_TARGET, '0.0.0.0', onListen);
+
+  const shutdown = () => {
+    clearInterval(expirySweepTimer);
+    server.close(() => {
+      try {
+        membersDbInstance?.close();
+        platformDbInstance?.close();
+        for (const db of userDbCache.values()) {
+          db.close();
+        }
+      } catch {
+        // Ignore close errors during shutdown
+      }
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 startServer().catch((err) => {
