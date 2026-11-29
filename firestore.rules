@@ -219,7 +219,7 @@ service cloud.firestore {
         && data.paidAmountUsd >= 0
         && data.paidAmountUsd <= 10000
         && data.paymentProvider is string
-        && data.paymentProvider in ['none', 'stripe', 'mobile_money', 'card_preview', 'qr_whatsapp', 'admin_manual']
+        && data.paymentProvider in ['none', 'mobile_money', 'card_preview', 'qr_whatsapp', 'admin_manual']
         && data.paymentRef is string
         && data.paymentRef.size() <= 120
         && data.payerHint is string

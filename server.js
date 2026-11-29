@@ -1,10 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const builtServer = path.resolve(process.cwd(), 'dist-server', 'server.js');
+process.on('uncaughtException', (err) => {
+  console.error('[FinanceDesk] Uncaught Exception:', err);
+});
 
-if (fs.existsSync(builtServer)) {
+process.on('unhandledRejection', (reason) => {
+  console.error('[FinanceDesk] Unhandled Rejection:', reason);
+});
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const candidates = [
+  path.resolve(__dirname, 'public_html', 'dist-server', 'server.js'),
+  path.resolve(__dirname, 'dist-server', 'server.js'),
+  path.resolve(process.cwd(), 'public_html', 'dist-server', 'server.js'),
+  path.resolve(process.cwd(), 'dist-server', 'server.js'),
+];
+
+const builtServer = candidates.find((p) => fs.existsSync(p));
+
+if (builtServer) {
   await import(pathToFileURL(builtServer).href);
 } else {
   try {
@@ -15,3 +31,4 @@ if (fs.existsSync(builtServer)) {
   }
   await import('./server.ts');
 }
+

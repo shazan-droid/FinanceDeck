@@ -174,7 +174,7 @@
         },
         "plan": { "type": "string", "enum": ["free", "pro"] },
         "paidAmountUsd": { "type": "number" },
-        "paymentProvider": { "type": "string", "enum": ["none", "stripe", "mobile_money", "card_preview", "qr_whatsapp", "admin_manual"] },
+        "paymentProvider": { "type": "string", "enum": ["none", "mobile_money", "card_preview", "qr_whatsapp", "admin_manual"] },
         "paymentRef": { "type": "string", "maxLength": 120 },
         "payerHint": { "type": "string", "maxLength": 80 },
         "paidAt": { "type": "string", "maxLength": 40 },

@@ -247,7 +247,6 @@ export async function loadStateFromFirestore(user: User): Promise<FirestoreResto
         const s = subSnap.data();
         const providerRaw = String(s.paymentProvider || 'none');
         const paymentProvider: PaymentProvider =
-          providerRaw === 'stripe' ||
           providerRaw === 'mobile_money' ||
           providerRaw === 'card_preview' ||
           providerRaw === 'qr_whatsapp' ||

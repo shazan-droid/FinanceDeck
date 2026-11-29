@@ -132,7 +132,6 @@ export type AppLanguage = 'en' | 'sw';
 export type PlanTier = 'free' | 'pro';
 export type PaymentProvider =
   | 'none'
-  | 'stripe'
   | 'mobile_money'
   | 'card_preview'
   | 'qr_whatsapp'
@@ -157,7 +156,6 @@ export interface SubscriptionInfo {
 export interface BillingConfigResponse {
   priceUsd: number;
   priceTzsApprox: number;
-  stripeConfigured: boolean;
   hasQrCode: boolean;
   qrUpdatedAt: string;
   paymentInstructions: string;

@@ -144,7 +144,6 @@ export default function App() {
   const [lockedFeature, setLockedFeature] = useState<LockedFeatureKey | undefined>(undefined);
   const [billingConfig, setBillingConfig] = useState<BillingConfigResponse | null>(null);
   const [qrBlobUrl, setQrBlobUrl] = useState<string | null>(null);
-  const [billingNotice, setBillingNotice] = useState('');
   const [inactivityWarningSeconds, setInactivityWarningSeconds] = useState<number | null>(null);
   const [autoLogoutNotice, setAutoLogoutNotice] = useState('');
 
@@ -189,7 +188,6 @@ export default function App() {
     setLockedFeature(undefined);
     setBillingConfig(null);
     replaceQrBlobUrl(null);
-    setBillingNotice('');
     setInactivityWarningSeconds(null);
     setActiveTab('overview');
   }, [replaceQrBlobUrl]);
@@ -513,37 +511,6 @@ export default function App() {
           // Non-fatal fallback
         }
 
-        const params = new URLSearchParams(window.location.search);
-        const checkoutStatus = params.get('checkout');
-        const sessionId = params.get('session_id');
-        if (checkoutStatus === 'success' && sessionId) {
-          try {
-            const confirmed = await requestJson<{ state: FinanceState }>(
-              '/api/billing/confirm-stripe',
-              {
-                method: 'POST',
-                body: JSON.stringify({ sessionId }),
-              }
-            );
-            activeState = confirmed.state;
-            if (mounted) {
-              setBillingNotice(
-                activeState.settings.language === 'sw'
-                  ? 'Malipo ya $5 yamehakikiwa — FinanceDesk Pro imefunguliwa!'
-                  : 'Payment of $5 confirmed — FinanceDesk Pro is now unlocked!'
-              );
-            }
-          } catch (checkoutErr) {
-            if (mounted) {
-              setBillingNotice((checkoutErr as Error).message);
-            }
-          } finally {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-        } else if (checkoutStatus === 'cancelled') {
-          window.history.replaceState({}, '', window.location.pathname);
-        }
-
         if (!mounted) return;
         applyAndSyncState(activeState);
         setLoading(false);
@@ -635,21 +602,6 @@ export default function App() {
     },
     [refreshBillingConfigAndQr]
   );
-
-  const createProCheckout = async () => {
-    const res = await requestJson<{
-      mode: 'stripe' | 'sandbox' | 'already_pro';
-      checkoutUrl?: string;
-      sessionId?: string;
-      state?: FinanceState;
-    }>('/api/billing/create-checkout', {
-      method: 'POST',
-    });
-    if (res.mode === 'already_pro' && res.state) {
-      applyAndSyncState(res.state);
-    }
-    return res;
-  };
 
   const submitPaymentClaim = async (payload: { username: string; note: string }) => {
     const res = await requestJson<{ state: FinanceState }>('/api/billing/submit-claim', {
@@ -1308,22 +1260,6 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-[1380px] px-4 py-4 pb-24 sm:px-6 sm:py-6 md:pb-8">
-        {billingNotice && (
-          <div
-            role="status"
-            className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-emerald-800/70 bg-emerald-950/35 px-4 py-3 text-xs text-emerald-200"
-          >
-            <span>{billingNotice}</span>
-            <button
-              type="button"
-              onClick={() => setBillingNotice('')}
-              className="shrink-0 font-semibold text-emerald-300 hover:text-white"
-            >
-              OK
-            </button>
-          </div>
-        )}
-
         {inactivityWarningSeconds !== null && (
           <div
             role="alert"
@@ -1517,7 +1453,6 @@ export default function App() {
         userEmail={currentUser.email || ''}
         subscription={state?.settings.subscription}
         lockedFeature={lockedFeature}
-        onCreateCheckout={createProCheckout}
         onSubmitClaim={submitPaymentClaim}
       />
     </div>

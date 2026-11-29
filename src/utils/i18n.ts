@@ -133,8 +133,6 @@ export interface Translations {
   payNowBtn: string;
   processingPayment: string;
   cancelBtn: string;
-  stripeLiveNote: string;
-  previewSandboxNote: string;
 
   // QR Code & WhatsApp Payment Confirmation
   payMethodQrWhatsApp: string;
@@ -151,7 +149,6 @@ export interface Translations {
   whatsappHelpNote: string;
   pendingApprovalTitle: string;
   pendingApprovalBody: string;
-  qrTabStripeOption: string;
 
   // Admin Dashboard
   adminTitle: string;
@@ -330,9 +327,6 @@ const EN: Translations = {
   payNowBtn: 'Pay $5 & Unlock 30d Pro',
   processingPayment: 'Processing $5 payment...',
   cancelBtn: 'Cancel',
-  stripeLiveNote: 'You will be redirected to secure Stripe Checkout for $5.00 USD (30-day Pro pass).',
-  previewSandboxNote:
-    'Sandbox Checkout is active because Stripe secret keys are not configured in Environment Secrets yet.',
 
   payMethodQrWhatsApp: 'QR Code & WhatsApp',
   qrSectionTitle: 'Scan QR Code to Pay $5 (~TZS 13,250 for 30 Days)',
@@ -351,7 +345,6 @@ const EN: Translations = {
   pendingApprovalTitle: 'Payment Confirmation Sent — Waiting for Admin Activation',
   pendingApprovalBody:
     'Your confirmation claim has been logged. Once the Admin verifies your WhatsApp message, your 30-day Pro access unlocks automatically.',
-  qrTabStripeOption: 'Card (Stripe $5)',
 
   adminTitle: 'Admin Dashboard',
   adminSubtitle: 'Manage the payment QR code, WhatsApp confirmation number, 30-day Pro memberships, and extensions.',
@@ -529,9 +522,6 @@ const SW: Translations = {
   payNowBtn: 'Lipa $5 Fungua Pro (Siku 30)',
   processingPayment: 'Inachakata malipo ya $5...',
   cancelBtn: 'Ghairi',
-  stripeLiveNote: 'Utaelekezwa kwenye Stripe Checkout salama kulipa $5.00 USD (kwa siku 30).',
-  previewSandboxNote:
-    'Malipo ya majaribio (Sandbox) yanatumika kwa sababu ufunguo wa Stripe haujawekwa bado.',
 
   payMethodQrWhatsApp: 'QR Code & WhatsApp',
   qrSectionTitle: 'Changanua QR Code Kulipa $5 (~TZS 13,250 kwa Siku 30)',
@@ -550,7 +540,6 @@ const SW: Translations = {
   pendingApprovalTitle: 'Uthibitisho Umetumwa — Inasubiri Idhini ya Msimamizi',
   pendingApprovalBody:
     'Ombi lako la uthibitisho limesajiliwa. Msimamizi akihakiki ujumbe wako wa WhatsApp, vipengele vya Pro vitafunguliwa kwa siku 30.',
-  qrTabStripeOption: 'Kadi (Stripe $5)',
 
   adminTitle: 'Dashibodi ya Msimamizi',
   adminSubtitle: 'Simamia QR code ya malipo, namba ya WhatsApp, uanachama wa Pro wa siku 30 na nyongeza ya muda.',
