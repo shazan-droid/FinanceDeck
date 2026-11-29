@@ -3,40 +3,17 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type, type GenerateContentResponse } from '@google/genai';
 import * as cheerio from 'cheerio';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response as ExpressResponse } from 'express';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { createServer as createViteServer } from 'vite';
 
-const ENTRY_DIR = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config();
 
-function resolveExistingPath(candidates: string[]): string | null {
-  for (const candidate of candidates) {
-    if (candidate && fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
-}
-
-const envPath = resolveExistingPath([
-  path.resolve(process.cwd(), '.env'),
-  path.resolve(ENTRY_DIR, '.env'),
-  path.resolve(ENTRY_DIR, '..', '.env'),
-  path.resolve(ENTRY_DIR, '..', '..', '.env'),
-]);
-if (envPath) {
-  dotenv.config({ path: envPath });
-} else {
-  dotenv.config();
-}
-
-const RAW_PORT = String(process.env.PORT || '').trim();
-const NUMERIC_PORT = /^\d+$/.test(RAW_PORT) ? Number(RAW_PORT) : null;
-const LISTEN_TARGET: number | string = RAW_PORT ? (NUMERIC_PORT ?? RAW_PORT) : 3000;
+const PORT = Number(process.env.PORT || 3000);
 const LEGACY_OWNER_EMAIL = 'syedshazanrizvi@gmail.com';
 const DEFAULT_WHATSAPP_NUMBER = '255676252116';
 const MEMBERSHIP_DURATION_DAYS = 30;
@@ -46,14 +23,7 @@ const ADMIN_EMAIL_SET = new Set<string>(
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean)
 );
-const DATA_DIR = process.env.DATA_DIR
-  ? path.resolve(process.env.DATA_DIR)
-  : resolveExistingPath([
-      path.resolve(process.cwd(), 'data'),
-      path.resolve(ENTRY_DIR, 'data'),
-      path.resolve(ENTRY_DIR, '..', 'data'),
-      path.resolve(ENTRY_DIR, '..', '..', 'data'),
-    ]) || path.resolve(process.cwd(), 'data');
+const DATA_DIR = path.resolve(process.cwd(), 'data');
 const USERS_DATA_DIR = path.join(DATA_DIR, 'users');
 const PLATFORM_DB_PATH = path.join(DATA_DIR, 'platform.db');
 const MEMBERS_DB_PATH = path.join(DATA_DIR, 'members.db');
@@ -92,16 +62,7 @@ const VALID_SOURCES = new Set([
 
 // Initialize Firebase Admin (projectId only — verifyIdToken requires no IAM role)
 function initFirebaseAdmin() {
-  const configPath = resolveExistingPath([
-    path.resolve(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(ENTRY_DIR, 'firebase-applet-config.json'),
-    path.resolve(ENTRY_DIR, '..', 'firebase-applet-config.json'),
-    path.resolve(ENTRY_DIR, '..', '..', 'firebase-applet-config.json'),
-    path.resolve(process.cwd(), 'public_html', 'firebase-applet-config.json'),
-  ]);
-  if (!configPath) {
-    throw new Error('firebase-applet-config.json not found in workspace or public_html');
-  }
+  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
   const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as { projectId?: string };
   if (!raw.projectId || raw.projectId === 'remixed-project-id') {
     throw new Error('Firebase projectId is missing in firebase-applet-config.json');
@@ -4432,26 +4393,14 @@ Extract every transaction or financial position from the provided bank, mobile m
     });
   });
 
-  const distDir = resolveExistingPath([
-    path.resolve(ENTRY_DIR, 'dist'),
-    path.resolve(ENTRY_DIR, '..', 'dist'),
-    path.resolve(ENTRY_DIR, '..', '..', 'dist'),
-    path.resolve(process.cwd(), 'public_html', 'dist'),
-    path.resolve(process.cwd(), 'dist'),
-  ].map((dir) => (fs.existsSync(path.join(dir, 'index.html')) ? dir : '')));
-
-  const isRunningTsxDev =
-    process.env.NODE_ENV !== 'production' &&
-    Boolean(process.argv[1] && process.argv[1].endsWith('.ts'));
-
-  if (isRunningTsxDev || !distDir) {
-    const { createServer: createViteServer } = await import('vite');
+  if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(
       express.static(distDir, {
         setHeaders(res, filePath) {
@@ -4467,15 +4416,9 @@ Extract every transaction or financial position from the provided bank, mobile m
     });
   }
 
-  if (typeof LISTEN_TARGET === 'string') {
-    app.listen(LISTEN_TARGET, () => {
-      console.log(`FinanceDesk server running on socket ${LISTEN_TARGET}`);
-    });
-  } else {
-    app.listen(LISTEN_TARGET, '0.0.0.0', () => {
-      console.log(`FinanceDesk server running on http://0.0.0.0:${LISTEN_TARGET}`);
-    });
-  }
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`FinanceDesk server running on http://0.0.0.0:${PORT}`);
+  });
 }
 
 startServer().catch((err) => {
