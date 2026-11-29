@@ -4432,35 +4432,26 @@ Extract every transaction or financial position from the provided bank, mobile m
     });
   });
 
-  const distCandidates = [
+  const distDir = resolveExistingPath([
     path.resolve(ENTRY_DIR, 'dist'),
     path.resolve(ENTRY_DIR, '..', 'dist'),
     path.resolve(ENTRY_DIR, '..', '..', 'dist'),
-    path.resolve(ENTRY_DIR, 'public_html', 'dist'),
-    path.resolve(ENTRY_DIR, '..', 'public_html', 'dist'),
-    path.resolve(ENTRY_DIR, '..', '..', 'public_html', 'dist'),
-    path.resolve(ENTRY_DIR, '..', 'public_html'),
-    path.resolve(ENTRY_DIR, '..', '..', 'public_html'),
     path.resolve(process.cwd(), 'public_html', 'dist'),
     path.resolve(process.cwd(), 'dist'),
-    path.resolve(process.cwd(), 'public_html'),
-  ];
-  const distDir = resolveExistingPath(
-    distCandidates.map((dir) => (fs.existsSync(path.join(dir, 'index.html')) ? dir : ''))
-  );
+  ].map((dir) => (fs.existsSync(path.join(dir, 'index.html')) ? dir : '')));
 
   const isRunningTsxDev =
     process.env.NODE_ENV !== 'production' &&
     Boolean(process.argv[1] && process.argv[1].endsWith('.ts'));
 
-  if (isRunningTsxDev || process.env.FORCE_VITE_DEV === '1') {
+  if (isRunningTsxDev || !distDir) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else if (distDir) {
+  } else {
     app.use(
       express.static(distDir, {
         setHeaders(res, filePath) {
@@ -4473,13 +4464,6 @@ Extract every transaction or financial position from the provided bank, mobile m
     app.get('*', (_req, res) => {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
-    });
-  } else {
-    console.error('[FinanceDesk] Production frontend dist/index.html not found in:', distCandidates);
-    app.get('*', (_req, res) => {
-      res
-        .status(503)
-        .send('FinanceDesk build missing (dist/index.html). Run "npm run build" and redeploy.');
     });
   }
 
