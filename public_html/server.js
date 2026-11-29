@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -10,8 +11,10 @@ process.on('unhandledRejection', (reason) => {
   console.error('[FinanceDesk] Unhandled Rejection:', reason);
 });
 
+const require = createRequire(import.meta.url);
+
 try {
-  await import('node:sqlite');
+  require('node:sqlite');
 } catch (err) {
   console.error(
     '[FinanceDesk] node:sqlite failed to load. Ensure Node.js >= 22.13 (or 24.x) is selected, or pass --experimental-sqlite.',
@@ -31,7 +34,7 @@ const candidates = [
 const builtServer = candidates.find((p) => fs.existsSync(p));
 
 if (builtServer) {
-  await import(pathToFileURL(builtServer).href);
+  require(builtServer);
 } else {
   const parentTs = path.resolve(__dirname, '..', 'server.ts');
   if (!fs.existsSync(parentTs)) {
@@ -39,11 +42,16 @@ if (builtServer) {
       `Compiled server bundle missing at ${candidates[0]}. Run "npm run build" before starting.`
     );
   }
-  try {
-    const { register } = await import('tsx/esm/api');
-    register();
-  } catch {
-    // Fall back to Node native TypeScript execution (Node >= 22.6)
-  }
-  await import(pathToFileURL(parentTs).href);
+  (async () => {
+    try {
+      const { register } = await import('tsx/esm/api');
+      register();
+    } catch {
+      // Fall back to Node native TypeScript execution (Node >= 22.6)
+    }
+    await import(pathToFileURL(parentTs).href);
+  })().catch((err) => {
+    console.error('[FinanceDesk] Failed to start server:', err);
+    process.exit(1);
+  });
 }
