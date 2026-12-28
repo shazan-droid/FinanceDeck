@@ -3732,8 +3732,22 @@ async function startServer() {
 
   // Live Price Refresh
   app.post('/api/prices/refresh', async (req, res) => {
+    const bodyHoldings = Array.isArray(req.body?.holdings) ? req.body.holdings : null;
+    const isStateless = bodyHoldings !== null;
     const { db } = getRequestUserContext(req);
-    const holdings = db.prepare('SELECT * FROM holdings ORDER BY symbol ASC').all() as Array<{
+    const holdings = (
+      isStateless
+        ? bodyHoldings.slice(0, 200).map((h: Record<string, unknown>) => ({
+            id: Number(h.id) || 0,
+            symbol: String(h.symbol || '').trim(),
+            kind: String(h.kind || ''),
+            source: String(h.source || ''),
+            url: String(h.url || ''),
+            selector: String(h.selector || ''),
+            regex: String(h.regex || ''),
+          }))
+        : db.prepare('SELECT * FROM holdings ORDER BY symbol ASC').all()
+    ) as Array<{
       id: number;
       symbol: string;
       kind: string;
@@ -3764,6 +3778,7 @@ async function startServer() {
     let skippedFixedCount = 0;
     const failed: Array<{ symbol: string; reason: string }> = [];
     const details: Array<{ symbol: string; price: number; source: string }> = [];
+    const updates: Array<{ id: number; price: number; updated: string; source?: string }> = [];
 
     for (const h of holdings) {
       const originalSrc = h.source || 'Manual';
@@ -3842,12 +3857,20 @@ async function startServer() {
       }
 
       if (px !== null && Number.isFinite(px) && px > 0) {
-        if (src !== originalSrc) {
-          updatePriceAndSource.run(px, stamp, src, h.id);
-        } else {
-          updatePrice.run(px, stamp, h.id);
+        if (!isStateless) {
+          if (src !== originalSrc) {
+            updatePriceAndSource.run(px, stamp, src, h.id);
+          } else {
+            updatePrice.run(px, stamp, h.id);
+          }
         }
         updatedCount += 1;
+        updates.push({
+          id: h.id,
+          price: px,
+          updated: stamp,
+          source: src !== originalSrc ? src : undefined,
+        });
         details.push({ symbol: h.symbol, price: px, source: resolvedSource });
       } else {
         failed.push({ symbol: h.symbol, reason });
@@ -3864,15 +3887,28 @@ async function startServer() {
       skippedFixedCount,
       failed,
       details,
+      updates,
       message,
-      state: getFullState(db),
+      ...(isStateless ? {} : { state: getFullState(db) }),
     });
   });
 
   // Live Indicators Refresh
   app.post('/api/indicators/refresh', async (req, res) => {
+    const bodyIndicators = Array.isArray(req.body?.indicators) ? req.body.indicators : null;
+    const isStateless = bodyIndicators !== null;
     const { db } = getRequestUserContext(req);
-    const indicators = db.prepare('SELECT * FROM indicators ORDER BY name ASC').all() as Array<{
+    const indicators = (
+      isStateless
+        ? bodyIndicators.slice(0, 100).map((i: Record<string, unknown>) => ({
+            id: Number(i.id) || 0,
+            name: String(i.name || ''),
+            url: String(i.url || ''),
+            selector: String(i.selector || ''),
+            regex: String(i.regex || ''),
+          }))
+        : db.prepare('SELECT * FROM indicators ORDER BY name ASC').all()
+    ) as Array<{
       id: number;
       name: string;
       url: string;
@@ -3893,6 +3929,7 @@ async function startServer() {
     const stamp = nowStamp();
     const updateInd = db.prepare('UPDATE indicators SET value = ?, updated = ? WHERE id = ?');
     let updatedCount = 0;
+    const updates: Array<{ id: number; value: string; updated: string }> = [];
 
     for (const ind of indicators) {
       let val = 'n/a';
@@ -3929,13 +3966,15 @@ async function startServer() {
       } catch (e) {
         val = `err: ${(e as Error).message.slice(0, 40)}`;
       }
-      updateInd.run(val, stamp, ind.id);
+      if (!isStateless) updateInd.run(val, stamp, ind.id);
+      updates.push({ id: ind.id, value: val, updated: stamp });
     }
 
     res.json({
       updatedCount,
+      updates,
       message: `Updated ${updatedCount} indicator(s)`,
-      state: getFullState(db),
+      ...(isStateless ? {} : { state: getFullState(db) }),
     });
   });
 
@@ -4010,8 +4049,33 @@ async function startServer() {
   }
 
   app.post('/api/bank-statement/parse', async (req, res) => {
-    const { db } = getRequestUserContext(req);
-    if (!requireProPlan(db, res, 'AI Statement Import')) return;
+    const { db, uid } = getRequestUserContext(req);
+    let isProVerified = false;
+    const authHeader = String(req.headers.authorization || '');
+    const tokenMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (tokenMatch?.[1]) {
+      try {
+        const fsUrl =
+          `https://firestore.googleapis.com/v1/projects/composite-wonder-4bpf3` +
+          `/databases/ai-studio-financedesk-61bef617-812f-43ae-b252-c5370a6cbdb0/documents/members/${encodeURIComponent(uid)}`;
+        const fsRes = await fetch(fsUrl, {
+          headers: { Authorization: `Bearer ${tokenMatch[1].trim()}` },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (fsRes.ok) {
+          const mDoc = (await fsRes.json()) as {
+            fields?: { plan?: { stringValue?: string }; expiresAt?: { stringValue?: string } };
+          };
+          const plan = mDoc.fields?.plan?.stringValue || 'free';
+          const exp = mDoc.fields?.expiresAt?.stringValue || '';
+          const expMs = exp ? Date.parse(exp) : NaN;
+          isProVerified = plan === 'pro' && (!Number.isFinite(expMs) || expMs > Date.now());
+        }
+      } catch {
+        isProVerified = false;
+      }
+    }
+    if (!isProVerified && !requireProPlan(db, res, 'AI Statement Import')) return;
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
       return res.status(500).json({
@@ -4233,11 +4297,18 @@ Extract every transaction or financial position from the provided bank, mobile m
       return res.status(502).json({ error: 'AI returned malformed statement JSON. Please retry.' });
     }
 
-    const existingTx = db
-      .prepare('SELECT date, amount FROM transactions')
-      .all() as Array<{ date: string; amount: number }>;
+    const existingTxKeysParam = Array.isArray(req.body?.existingTxKeys)
+      ? req.body.existingTxKeys.filter((x: unknown): x is string => typeof x === 'string')
+      : null;
     const existingKeys = new Set(
-      existingTx.map((t) => `${t.date}|${Math.round(Math.abs(Number(t.amount) || 0))}`)
+      existingTxKeysParam !== null
+        ? existingTxKeysParam.slice(0, 5000)
+        : (
+            db.prepare('SELECT date, amount FROM transactions').all() as Array<{
+              date: string;
+              amount: number;
+            }>
+          ).map((t) => `${t.date}|${Math.round(Math.abs(Number(t.amount) || 0))}`)
     );
 
     const rawItems = Array.isArray(parsed.items) ? parsed.items : [];

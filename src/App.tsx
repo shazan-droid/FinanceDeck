@@ -26,13 +26,40 @@ import {
   auth,
   googleProvider,
   isVerifiedUser,
-  loadStateFromFirestore,
-  syncStateToFirestore,
   syncUserProfile,
   testFirestoreConnection,
 } from './firebase';
+import {
+  addTransactionsBatchFs,
+  applyHoldingPriceUpdatesFs,
+  applyIndicatorUpdatesFs,
+  deleteAdminQrFs,
+  deleteBalanceEntryFs,
+  deleteHoldingEntryFs,
+  deleteIndicatorEntryFs,
+  deleteTransactionEntryFs,
+  extendAdminUserPlanFs,
+  fetchAdminOverviewFs,
+  fetchBillingConfigFs,
+  fetchQrBlobUrlFs,
+  fetchReceiptBlobUrlFs,
+  importBankStatementFs,
+  loadFullFinanceState,
+  restoreStarterHoldingsFs,
+  saveAdminBillingConfigFs,
+  saveBalanceEntryFs,
+  saveGeneralSettingsFs,
+  saveHoldingEntryFs,
+  saveIndicatorEntryFs,
+  saveKhumsTaxConfigFs,
+  saveTransactionEntryFs,
+  setAdminUserPlanFs,
+  submitPaymentClaimFs,
+  transferBetweenBanksFs,
+  uploadAdminQrFs,
+  uploadReceiptFs,
+} from './services/firestoreLedger';
 import type {
-  AdminUserRecord,
   AppLanguage,
   BalanceSection,
   BalanceType,
@@ -104,19 +131,6 @@ function clearStoredActivity(uid?: string | null): void {
   }
 }
 
-function isFreshSeededState(s: FinanceState): boolean {
-  const hasInvestedLiveHolding = s.holdings.some(
-    (h) => h.units > 0 && h.source !== 'Fixed'
-  );
-  return (
-    s.balance.length === 0 &&
-    s.transactions.length === 0 &&
-    !s.khumsTaxConfig &&
-    !hasInvestedLiveHolding &&
-    s.holdings.length <= 9
-  );
-}
-
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -151,6 +165,11 @@ export default function App() {
   const lastActivityRef = useRef<number>(Date.now());
   const autoLogoutInFlightRef = useRef(false);
   const qrBlobUrlRef = useRef<string | null>(null);
+  const stateRef = useRef<FinanceState | null>(null);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const activeLanguage: AppLanguage = state?.settings.language ?? preAuthLanguage;
   const t = getTranslations(activeLanguage);
@@ -371,25 +390,40 @@ export default function App() {
     []
   );
 
-  const applyAndSyncState = useCallback((next: FinanceState) => {
+  const commitState = useCallback((next: FinanceState) => {
+    stateRef.current = next;
     setState(next);
-    const user = auth.currentUser;
-    if (user && isVerifiedUser(user)) {
-      void syncStateToFirestore(user, next).catch((err) => {
-        console.error('Firestore backup sync failed:', err);
-      });
-    }
   }, []);
 
-  const handleRefreshPrices = useCallback(async () => {
+  const handleRefreshPrices = useCallback(async (seedState?: FinanceState) => {
+    const user = auth.currentUser;
+    const baseState = seedState ?? stateRef.current;
+    if (!user || !isVerifiedUser(user) || !baseState) return;
+
     setRefreshingPrices(true);
     setPriceStatusText('Fetching live DSE & UTT AMIS prices...');
     setPriceFailedDetails([]);
     try {
       const result = await requestJson<RefreshPricesResponse>('/api/prices/refresh', {
         method: 'POST',
+        body: JSON.stringify({
+          holdings: baseState.holdings.map((h) => ({
+            id: h.id,
+            symbol: h.symbol,
+            units: h.units,
+            source: h.source,
+            url: h.url,
+            selector: h.selector,
+            regex: h.regex,
+          })),
+        }),
       });
-      applyAndSyncState(result.state);
+      if (result.updates && result.updates.length > 0 && stateRef.current) {
+        const updated = await applyHoldingPriceUpdatesFs(user, stateRef.current, result.updates);
+        commitState(updated);
+      } else if (result.state) {
+        commitState(result.state);
+      }
       setPriceStatusText(result.message);
       setPriceFailedDetails(result.failed || []);
     } catch (e) {
@@ -397,57 +431,75 @@ export default function App() {
     } finally {
       setRefreshingPrices(false);
     }
-  }, [requestJson, applyAndSyncState]);
+  }, [requestJson, commitState]);
 
-  const handleRefreshIndicators = useCallback(async () => {
+  const handleRefreshIndicators = useCallback(async (seedState?: FinanceState) => {
+    const user = auth.currentUser;
+    const baseState = seedState ?? stateRef.current;
+    if (!user || !isVerifiedUser(user) || !baseState) return;
+
     setRefreshingIndicators(true);
     try {
-      const result = await requestJson<{ state: FinanceState; message: string }>(
-        '/api/indicators/refresh',
-        { method: 'POST' }
-      );
-      applyAndSyncState(result.state);
+      const result = await requestJson<{
+        updates?: Array<{ id: number; value: string; updated: string }>;
+        state?: FinanceState;
+        message: string;
+      }>('/api/indicators/refresh', {
+        method: 'POST',
+        body: JSON.stringify({
+          indicators: baseState.indicators.map((i) => ({
+            id: i.id,
+            name: i.name,
+            url: i.url,
+            selector: i.selector,
+            regex: i.regex,
+          })),
+        }),
+      });
+      if (result.updates && result.updates.length > 0 && stateRef.current) {
+        const updated = await applyIndicatorUpdatesFs(user, stateRef.current, result.updates);
+        commitState(updated);
+      } else if (result.state) {
+        commitState(result.state);
+      }
       setPriceStatusText(result.message);
     } catch (e) {
       setPriceStatusText(`Error updating indicators: ${(e as Error).message}`);
     } finally {
       setRefreshingIndicators(false);
     }
-  }, [requestJson, applyAndSyncState]);
+  }, [requestJson, commitState]);
 
-  const fetchProtectedQrBlobUrl = useCallback(async (stamp: string): Promise<string | null> => {
-    const user = auth.currentUser;
-    if (!user || !isVerifiedUser(user)) return null;
-    const performFetch = async (forceRefresh: boolean) => {
-      const token = await user.getIdToken(forceRefresh);
-      return fetch(`/api/billing/qr-image?v=${encodeURIComponent(stamp || '1')}`, {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    };
-    let res = await performFetch(false);
-    if (res.status === 401) {
-      res = await performFetch(true);
-    }
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return URL.createObjectURL(blob);
-  }, []);
-
-  const refreshBillingConfigAndQr = useCallback(async () => {
-    try {
-      const cfg = await requestJson<BillingConfigResponse>('/api/billing/config');
-      setBillingConfig(cfg);
-      if (cfg.hasQrCode) {
-        const nextUrl = await fetchProtectedQrBlobUrl(cfg.qrUpdatedAt || String(Date.now()));
-        replaceQrBlobUrl(nextUrl);
-      } else {
-        replaceQrBlobUrl(null);
+  const refreshBillingConfigAndQr = useCallback(
+    async (baseSettings?: FinanceState['settings']) => {
+      const user = auth.currentUser;
+      const settingsToUse = baseSettings ?? stateRef.current?.settings;
+      if (!user || !isVerifiedUser(user) || !settingsToUse) return;
+      try {
+        const cfg = await fetchBillingConfigFs(user, settingsToUse);
+        setBillingConfig(cfg);
+        if (cfg.hasQrCode) {
+          const nextUrl = await fetchQrBlobUrlFs();
+          replaceQrBlobUrl(nextUrl);
+        } else {
+          replaceQrBlobUrl(null);
+        }
+        if (stateRef.current && stateRef.current.settings.plan !== cfg.plan) {
+          commitState({
+            ...stateRef.current,
+            settings: {
+              ...stateRef.current.settings,
+              plan: cfg.plan,
+              subscription: cfg.subscription,
+            },
+          });
+        }
+      } catch {
+        // Non-fatal fallback
       }
-    } catch {
-      // Non-fatal fallback
-    }
-  }, [requestJson, fetchProtectedQrBlobUrl, replaceQrBlobUrl]);
+    },
+    [replaceQrBlobUrl, commitState]
+  );
 
   useEffect(() => {
     if (!authReady || !currentUser) return;
@@ -458,46 +510,22 @@ export default function App() {
 
     (async () => {
       try {
-        let activeState = await requestJson<FinanceState>('/api/state');
-        if (!mounted) return;
-
-        try {
-          await syncUserProfile(currentUser, 'TZS');
-          if (isFreshSeededState(activeState)) {
-            const cloud = await loadStateFromFirestore(currentUser);
-            if (cloud.hasData && mounted) {
-              activeState = await requestJson<FinanceState>('/api/state/restore', {
-                method: 'POST',
-                body: JSON.stringify(cloud),
-              });
-            }
-          }
-        } catch (cloudErr) {
-          console.error('Firestore profile/restore sync failed:', cloudErr);
-        }
-
-        if (!mounted) return;
+        await syncUserProfile(currentUser, 'TZS');
         const preferredLang = readStoredLanguage();
-        if (!activeState.settings.onboardingCompleted && activeState.settings.language !== preferredLang) {
-          try {
-            activeState = await requestJson<FinanceState>('/api/settings', {
-              method: 'POST',
-              body: JSON.stringify({ language: preferredLang }),
-            });
-          } catch {
-            // Keep loaded language if initial sync fails
-          }
-        } else if (activeState.settings.language) {
+        const activeState = await loadFullFinanceState(currentUser, preferredLang);
+        if (!mounted) return;
+
+        if (activeState.settings.language) {
           writeStoredLanguage(activeState.settings.language);
         }
 
-        // Load billing config & QR image
+        // Load billing config & QR code directly from Firestore
         try {
-          const billingCfg = await requestJson<BillingConfigResponse>('/api/billing/config');
+          const billingCfg = await fetchBillingConfigFs(currentUser, activeState.settings);
           if (mounted) {
             setBillingConfig(billingCfg);
             if (billingCfg.hasQrCode) {
-              const url = await fetchProtectedQrBlobUrl(billingCfg.qrUpdatedAt || '1');
+              const url = await fetchQrBlobUrlFs();
               if (mounted) {
                 replaceQrBlobUrl(url);
               } else if (url) {
@@ -512,13 +540,13 @@ export default function App() {
         }
 
         if (!mounted) return;
-        applyAndSyncState(activeState);
+        commitState(activeState);
         setLoading(false);
 
         if (activeState.settings.autoRefreshOnOpen && !didAutoRefresh.current) {
           didAutoRefresh.current = true;
-          void handleRefreshPrices();
-          void handleRefreshIndicators();
+          void handleRefreshPrices(activeState);
+          void handleRefreshIndicators(activeState);
         }
       } catch (e) {
         if (!mounted) return;
@@ -533,11 +561,9 @@ export default function App() {
   }, [
     authReady,
     currentUser,
-    requestJson,
-    applyAndSyncState,
+    commitState,
     handleRefreshPrices,
     handleRefreshIndicators,
-    fetchProtectedQrBlobUrl,
     replaceQrBlobUrl,
   ]);
 
@@ -593,15 +619,15 @@ export default function App() {
     khumsEnabled?: boolean;
     monthlyFixedExpenses?: MonthlyFixedExpense[];
   }) => {
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
     if (patch.language) {
       setPreAuthLanguage(patch.language);
       writeStoredLanguage(patch.language);
     }
-    const next = await requestJson<FinanceState>('/api/settings', {
-      method: 'POST',
-      body: JSON.stringify(patch),
-    });
-    applyAndSyncState(next);
+    const next = await saveGeneralSettingsFs(user, current, patch);
+    commitState(next);
   };
 
   const openUpgradeModal = useCallback(
@@ -614,122 +640,75 @@ export default function App() {
   );
 
   const submitPaymentClaim = async (payload: { username: string; note: string }) => {
-    const res = await requestJson<{ state: FinanceState }>('/api/billing/submit-claim', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    applyAndSyncState(res.state);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await submitPaymentClaimFs(user, current, payload);
+    commitState(next);
   };
 
   const fetchAdminOverview = useCallback(async () => {
-    return requestJson<{
-      users: AdminUserRecord[];
-      config: {
-        hasQrCode: boolean;
-        qrUpdatedAt: string;
-        paymentInstructions: string;
-        whatsappNumber: string;
-      };
-    }>('/api/admin/overview');
-  }, [requestJson]);
+    return fetchAdminOverviewFs();
+  }, []);
 
   const uploadAdminQrImage = useCallback(
     async (file: File) => {
-      const allowed = ['image/png', 'image/jpeg', 'image/webp'];
-      if (!allowed.includes(file.type)) {
-        throw new Error('Only PNG, JPG, or WEBP QR code images are supported.');
-      }
-      if (file.size > 2 * 1024 * 1024) {
-        throw new Error('QR code image must be 2 MB or smaller.');
-      }
-      const dataBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Could not read QR code image.'));
-        reader.readAsDataURL(file);
-      });
-      await requestJson<{ ok: boolean }>('/api/admin/qr', {
-        method: 'POST',
-        body: JSON.stringify({
-          filename: file.name,
-          mimeType: file.type,
-          dataBase64,
-        }),
-      });
+      await uploadAdminQrFs(file);
       await refreshBillingConfigAndQr();
     },
-    [requestJson, refreshBillingConfigAndQr]
+    [refreshBillingConfigAndQr]
   );
 
   const deleteAdminQrImage = useCallback(async () => {
-    await requestJson<{ ok: boolean }>('/api/admin/qr', {
-      method: 'DELETE',
-    });
+    await deleteAdminQrFs();
     await refreshBillingConfigAndQr();
-  }, [requestJson, refreshBillingConfigAndQr]);
+  }, [refreshBillingConfigAndQr]);
 
   const saveAdminBillingConfig = useCallback(
     async (payload: { whatsappNumber: string; paymentInstructions: string }) => {
-      await requestJson<{ ok: boolean }>('/api/admin/billing-config', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      await saveAdminBillingConfigFs(payload);
       await refreshBillingConfigAndQr();
     },
-    [requestJson, refreshBillingConfigAndQr]
+    [refreshBillingConfigAndQr]
   );
 
   const setAdminUserPlan = useCallback(
     async (payload: { email: string; plan: PlanTier; paymentRef?: string; note?: string }) => {
-      const res = await requestJson<{ ok: boolean; users: AdminUserRecord[] }>(
-        '/api/admin/users/plan',
-        {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }
-      );
+      const users = await setAdminUserPlanFs(payload);
       if (
         currentUser?.email &&
-        payload.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase()
+        payload.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase() &&
+        auth.currentUser
       ) {
-        const refreshed = await requestJson<FinanceState>('/api/state');
-        applyAndSyncState(refreshed);
+        const refreshed = await loadFullFinanceState(auth.currentUser, readStoredLanguage());
+        commitState(refreshed);
       }
-      return res.users;
+      return users;
     },
-    [requestJson, currentUser?.email, applyAndSyncState]
+    [currentUser?.email, commitState]
   );
 
   const extendAdminUserPlan = useCallback(
     async (payload: { email: string; days: number; note?: string }) => {
-      const res = await requestJson<{ ok: boolean; users: AdminUserRecord[] }>(
-        '/api/admin/users/extend',
-        {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }
-      );
+      const users = await extendAdminUserPlanFs(payload);
       if (
         currentUser?.email &&
-        payload.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase()
+        payload.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase() &&
+        auth.currentUser
       ) {
-        const refreshed = await requestJson<FinanceState>('/api/state');
-        applyAndSyncState(refreshed);
+        const refreshed = await loadFullFinanceState(auth.currentUser, readStoredLanguage());
+        commitState(refreshed);
       }
-      return res.users;
+      return users;
     },
-    [requestJson, currentUser?.email, applyAndSyncState]
+    [currentUser?.email, commitState]
   );
 
   const authorizeReport = useCallback(async (): Promise<boolean> => {
-    try {
-      await requestJson<{ ok: boolean }>('/api/reports/authorize', { method: 'POST' });
-      return true;
-    } catch {
-      openUpgradeModal('reports');
-      return false;
-    }
-  }, [requestJson, openUpgradeModal]);
+    if (stateRef.current?.settings.plan === 'pro') return true;
+    openUpgradeModal('reports');
+    return false;
+  }, [openUpgradeModal]);
 
   const handleCompleteOnboarding = async (payload: {
     language: AppLanguage;
@@ -739,18 +718,19 @@ export default function App() {
     logToLedgerNow: boolean;
     openCheckoutAfterSave?: boolean;
   }) => {
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+
     setPreAuthLanguage(payload.language);
     writeStoredLanguage(payload.language);
 
-    let next = await requestJson<FinanceState>('/api/settings', {
-      method: 'POST',
-      body: JSON.stringify({
-        language: payload.language,
-        target: payload.target,
-        khumsEnabled: payload.khumsEnabled,
-        monthlyFixedExpenses: payload.monthlyFixedExpenses,
-        onboardingCompleted: true,
-      }),
+    let next = await saveGeneralSettingsFs(user, current, {
+      language: payload.language,
+      target: payload.target,
+      khumsEnabled: payload.khumsEnabled,
+      monthlyFixedExpenses: payload.monthlyFixedExpenses,
+      onboardingCompleted: true,
     });
 
     if (payload.logToLedgerNow) {
@@ -759,22 +739,21 @@ export default function App() {
       );
       if (filled.length > 0) {
         const today = todayIso();
-        next = await requestJson<FinanceState>('/api/transactions/batch', {
-          method: 'POST',
-          body: JSON.stringify({
-            items: filled.map((item) => ({
-              date: today,
-              activity: 'operating' as TransactionActivity,
-              category: item.category || 'Other',
-              description: item.description.trim(),
-              amount: -Math.abs(item.amount),
-            })),
-          }),
-        });
+        next = await addTransactionsBatchFs(
+          user,
+          next,
+          filled.map((item) => ({
+            date: today,
+            activity: 'operating' as TransactionActivity,
+            category: item.category || 'Other',
+            description: item.description.trim(),
+            amount: -Math.abs(item.amount),
+          }))
+        );
       }
     }
 
-    applyAndSyncState(next);
+    commitState(next);
     setReopenOnboarding(false);
     if (payload.openCheckoutAfterSave && next.settings.plan !== 'pro') {
       openUpgradeModal('signup');
@@ -789,11 +768,11 @@ export default function App() {
   };
 
   const saveKhumsTaxConfig = async (config: KhumsTaxConfig) => {
-    const next = await requestJson<FinanceState>('/api/calculators/khums-tax', {
-      method: 'POST',
-      body: JSON.stringify(config),
-    });
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await saveKhumsTaxConfigFs(user, current, config);
+    commitState(next);
   };
 
   const saveBalance = async (
@@ -806,21 +785,19 @@ export default function App() {
     },
     id?: number
   ) => {
-    const next = await requestJson<FinanceState>(
-      id ? `/api/balance/${id}` : '/api/balance',
-      {
-        method: id ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      }
-    );
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await saveBalanceEntryFs(user, current, payload, id);
+    commitState(next);
   };
 
   const deleteBalance = async (id: number) => {
-    const next = await requestJson<FinanceState>(`/api/balance/${id}`, {
-      method: 'DELETE',
-    });
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await deleteBalanceEntryFs(user, current, id);
+    commitState(next);
   };
 
   const uploadReceipt = useCallback(async (file: File) => {
@@ -828,55 +805,15 @@ export default function App() {
     if (!user || !isVerifiedUser(user)) {
       throw new Error('Authentication required');
     }
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-    if (!allowed.includes(file.type)) {
-      throw new Error('Only JPG, PNG, WEBP, or PDF receipts are supported.');
-    }
-    if (file.size > 4 * 1024 * 1024) {
-      throw new Error('Receipt file must be 4 MB or smaller.');
-    }
-
-    const dataBase64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Could not read receipt file.'));
-      reader.readAsDataURL(file);
-    });
-
-    return requestJson<{ receiptId: string; receiptName: string; receiptMime: string }>(
-      '/api/receipts',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          filename: file.name,
-          mimeType: file.type,
-          dataBase64,
-        }),
-      }
-    );
-  }, [requestJson]);
+    return uploadReceiptFs(user, file);
+  }, []);
 
   const fetchReceiptBlobUrl = useCallback(async (receiptId: string): Promise<string> => {
     const user = auth.currentUser;
     if (!user || !isVerifiedUser(user)) {
       throw new Error('Authentication required');
     }
-    const performFetch = async (forceRefresh: boolean) => {
-      const token = await user.getIdToken(forceRefresh);
-      return fetch(`/api/receipts/${encodeURIComponent(receiptId)}`, {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    };
-    let res = await performFetch(false);
-    if (res.status === 401) {
-      res = await performFetch(true);
-    }
-    if (!res.ok) {
-      throw new Error('Receipt file is not available on this server.');
-    }
-    const blob = await res.blob();
-    return URL.createObjectURL(blob);
+    return fetchReceiptBlobUrlFs(user, receiptId);
   }, []);
 
   const saveTransaction = async (
@@ -892,21 +829,19 @@ export default function App() {
     },
     id?: number
   ) => {
-    const next = await requestJson<FinanceState>(
-      id ? `/api/transactions/${id}` : '/api/transactions',
-      {
-        method: id ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      }
-    );
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await saveTransactionEntryFs(user, current, payload, id);
+    commitState(next);
   };
 
   const deleteTransaction = async (id: number) => {
-    const next = await requestJson<FinanceState>(`/api/transactions/${id}`, {
-      method: 'DELETE',
-    });
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await deleteTransactionEntryFs(user, current, id);
+    commitState(next);
   };
 
   const transferBetweenBanks = async (payload: {
@@ -915,11 +850,11 @@ export default function App() {
     amount: number;
     date: string;
   }) => {
-    const next = await requestJson<FinanceState>('/api/balance/transfer', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await transferBetweenBanksFs(user, current, payload);
+    commitState(next);
   };
 
   const addTransactionsBatch = async (
@@ -931,11 +866,11 @@ export default function App() {
       amount: number;
     }>
   ) => {
-    const next = await requestJson<FinanceState>('/api/transactions/batch', {
-      method: 'POST',
-      body: JSON.stringify({ items }),
-    });
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await addTransactionsBatchFs(user, current, items);
+    commitState(next);
   };
 
   const parseBankStatement = async (payload: {
@@ -945,9 +880,12 @@ export default function App() {
     textContent?: string;
     bankNameHint?: string;
   }): Promise<ParsedStatementResult> => {
+    const existingTxKeys = (stateRef.current?.transactions || [])
+      .slice(0, 5000)
+      .map((t) => `${t.date}|${Math.round(Math.abs(Number(t.amount) || 0))}`);
     return requestJson<ParsedStatementResult>('/api/bank-statement/parse', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, existingTxKeys }),
     });
   };
 
@@ -955,14 +893,13 @@ export default function App() {
     items: ParsedStatementItem[];
     closingBalanceUpdate?: { bankName: string; amount: number; date: string } | null;
   }) => {
-    const res = await requestJson<{
-      imported: { transactions: number; balance: number; holdings: number };
-      state: FinanceState;
-    }>('/api/bank-statement/import', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    applyAndSyncState(res.state);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) {
+      throw new Error('Authentication required');
+    }
+    const res = await importBankStatementFs(user, current, payload);
+    commitState(res.state);
     return { imported: res.imported };
   };
 
@@ -1004,49 +941,46 @@ export default function App() {
     },
     id?: number
   ) => {
-    const next = await requestJson<FinanceState>(
-      id ? `/api/holdings/${id}` : '/api/holdings',
-      {
-        method: id ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      }
-    );
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await saveHoldingEntryFs(user, current, payload, id);
+    commitState(next);
   };
 
   const deleteHolding = async (id: number) => {
-    const next = await requestJson<FinanceState>(`/api/holdings/${id}`, {
-      method: 'DELETE',
-    });
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await deleteHoldingEntryFs(user, current, id);
+    commitState(next);
   };
 
   const restoreStarter = async () => {
-    const next = await requestJson<FinanceState>('/api/holdings/starter', {
-      method: 'POST',
-    });
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await restoreStarterHoldingsFs(user, current);
+    commitState(next);
   };
 
   const saveIndicator = async (
     payload: { name: string; url: string; selector: string; regex: string },
     id?: number
   ) => {
-    const next = await requestJson<FinanceState>(
-      id ? `/api/indicators/${id}` : '/api/indicators',
-      {
-        method: id ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      }
-    );
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await saveIndicatorEntryFs(user, current, payload, id);
+    commitState(next);
   };
 
   const deleteIndicator = async (id: number) => {
-    const next = await requestJson<FinanceState>(`/api/indicators/${id}`, {
-      method: 'DELETE',
-    });
-    applyAndSyncState(next);
+    const user = auth.currentUser;
+    const current = stateRef.current;
+    if (!user || !isVerifiedUser(user) || !current) return;
+    const next = await deleteIndicatorEntryFs(user, current, id);
+    commitState(next);
   };
 
   if (!authReady) {

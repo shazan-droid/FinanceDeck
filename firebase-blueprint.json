@@ -135,6 +135,27 @@
       },
       "required": ["ownerUid", "localId", "name", "url", "createdAt", "updatedAt"]
     },
+    "ReceiptBlob": {
+      "title": "ReceiptBlob",
+      "description": "Compressed receipt image or small PDF stored securely in Firestore under the owning user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+        },
+        "dataBase64": { "type": "string", "minLength": 1, "maxLength": 800000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "filename", "mimeType", "dataBase64", "createdAt"]
+    },
     "GeneralSettings": {
       "title": "GeneralSettings",
       "description": "User target net worth, language preference, onboarding status, Khums toggle, fixed monthly expenses template, and auto-refresh configuration.",
@@ -163,7 +184,7 @@
     },
     "SubscriptionSettings": {
       "title": "SubscriptionSettings",
-      "description": "Per-user FinanceDesk freemium/Pro ($5) subscription record.",
+      "description": "Mirrored non-privileged subscription status snapshot for the user.",
       "type": "object",
       "properties": {
         "ownerUid": {
@@ -223,6 +244,91 @@
       },
       "required": ["ownerUid", "khumsYearDate", "khumsMethod", "traPayFrequency", "traEmploymentMode", "traDseBelow25Pct", "createdAt", "updatedAt"]
     },
+    "MemberRecord": {
+      "title": "MemberRecord",
+      "description": "Authoritative per-user membership and WhatsApp payment verification record managed by admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "plan": { "type": "string", "enum": ["free", "pro"] },
+        "paymentStatus": { "type": "string", "enum": ["none", "pending_verification", "paid", "expired"] },
+        "paymentProvider": { "type": "string", "enum": ["none", "mobile_money", "card_preview", "qr_whatsapp", "admin_manual"] },
+        "paymentRef": { "type": "string", "maxLength": 120 },
+        "payerHint": { "type": "string", "maxLength": 80 },
+        "paidAmountUsd": { "type": "number" },
+        "claimUsername": { "type": "string", "maxLength": 120 },
+        "claimNote": { "type": "string", "maxLength": 300 },
+        "claimedAt": { "type": "string", "maxLength": 40 },
+        "paidAt": { "type": "string", "maxLength": 40 },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "preapprovalId": { "type": "string", "maxLength": 128 },
+        "lastSeenAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "plan", "paymentStatus", "paymentProvider", "paymentRef", "payerHint", "paidAmountUsd", "claimUsername", "claimNote", "claimedAt", "paidAt", "expiresAt", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "MemberPreapproval": {
+      "title": "MemberPreapproval",
+      "description": "Admin-created Pro approval keyed by lowercase email hash before a user signs in.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "plan": { "type": "string", "enum": ["free", "pro"] },
+        "paymentProvider": { "type": "string", "enum": ["none", "qr_whatsapp", "admin_manual"] },
+        "paymentRef": { "type": "string", "maxLength": 120 },
+        "claimNote": { "type": "string", "maxLength": 300 },
+        "paidAt": { "type": "string", "maxLength": 40 },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "plan", "paymentProvider", "paymentRef", "paidAt", "expiresAt", "updatedAt"]
+    },
+    "PlatformBillingConfig": {
+      "title": "PlatformBillingConfig",
+      "description": "Shared QR/WhatsApp payment instructions managed by admin and read by verified users.",
+      "type": "object",
+      "properties": {
+        "whatsappNumber": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "paymentInstructions": { "type": "string", "maxLength": 1000 },
+        "hasQrCode": { "type": "boolean" },
+        "qrMime": { "type": "string", "maxLength": 40 },
+        "qrUpdatedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["whatsappNumber", "paymentInstructions", "hasQrCode", "qrMime", "qrUpdatedAt", "updatedAt"]
+    },
+    "PlatformQrImage": {
+      "title": "PlatformQrImage",
+      "description": "Compressed payment QR code image managed by admin and displayed to verified users.",
+      "type": "object",
+      "properties": {
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/png", "image/jpeg", "image/webp"]
+        },
+        "dataBase64": { "type": "string", "minLength": 1, "maxLength": 800000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mimeType", "dataBase64", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Server-only connection check document for Firestore reachability.",
@@ -256,17 +362,37 @@
       "schema": { "$ref": "#/entities/IndicatorItem" },
       "description": "Per-user synced market indicator entries."
     },
+    "/users/{userId}/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/ReceiptBlob" },
+      "description": "Per-user compressed transaction receipt images and small PDFs."
+    },
     "/users/{userId}/appSettings/general": {
       "schema": { "$ref": "#/entities/GeneralSettings" },
       "description": "Per-user target net worth, language preference, and auto-refresh preferences."
     },
     "/users/{userId}/appSettings/subscription": {
       "schema": { "$ref": "#/entities/SubscriptionSettings" },
-      "description": "Per-user FinanceDesk Pro ($5) subscription record."
+      "description": "Per-user mirrored subscription snapshot."
     },
     "/users/{userId}/appSettings/khumsTax": {
       "schema": { "$ref": "#/entities/KhumsTaxSettings" },
       "description": "Per-user Khums and Tanzania TRA calculator state."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/MemberRecord" },
+      "description": "Authoritative membership status and WhatsApp payment verification records."
+    },
+    "/memberPreapprovals/{preId}": {
+      "schema": { "$ref": "#/entities/MemberPreapproval" },
+      "description": "Admin pre-approved Pro memberships keyed by SHA-256 hex of lowercase email."
+    },
+    "/platformConfig/billing": {
+      "schema": { "$ref": "#/entities/PlatformBillingConfig" },
+      "description": "Platform WhatsApp number, payment instructions, and QR metadata."
+    },
+    "/platformConfig/qr": {
+      "schema": { "$ref": "#/entities/PlatformQrImage" },
+      "description": "Compressed platform payment QR image."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionCheck" },

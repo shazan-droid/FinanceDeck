@@ -25,6 +25,11 @@ service cloud.firestore {
         && request.auth.token.email.size() >= 5;
     }
 
+    function isAdmin() {
+      return isSignedInVerified()
+        && request.auth.token.email.lower() == 'syedshazanrizvi@gmail.com';
+    }
+
     function isOwnerUserDoc(userId) {
       return isSignedInVerified()
         && isValidId(userId)
@@ -168,6 +173,24 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidReceiptBlob(data) {
+      return data.keys().hasAll(['ownerUid', 'filename', 'mimeType', 'dataBase64', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'filename', 'mimeType', 'dataBase64', 'createdAt'])
+        && data.ownerUid is string
+        && data.ownerUid.size() >= 1
+        && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.filename is string
+        && data.filename.size() >= 1
+        && data.filename.size() <= 200
+        && data.mimeType is string
+        && data.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+        && data.dataBase64 is string
+        && data.dataBase64.size() >= 1
+        && data.dataBase64.size() <= 800000
+        && data.createdAt is timestamp;
+    }
+
     function isValidFixedExpenseEntry(entry) {
       return entry is map
         && entry.keys().hasAll(['id', 'category', 'description', 'amount'])
@@ -285,6 +308,116 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMemberRecord(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'plan', 'paymentStatus',
+          'paymentProvider', 'paymentRef', 'payerHint', 'paidAmountUsd',
+          'claimUsername', 'claimNote', 'claimedAt', 'paidAt', 'expiresAt',
+          'lastSeenAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'plan', 'paymentStatus',
+          'paymentProvider', 'paymentRef', 'payerHint', 'paidAmountUsd',
+          'claimUsername', 'claimNote', 'claimedAt', 'paidAt', 'expiresAt',
+          'preapprovalId', 'lastSeenAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.plan in ['free', 'pro']
+        && data.paymentStatus in ['none', 'pending_verification', 'paid', 'expired']
+        && data.paymentProvider in ['none', 'mobile_money', 'card_preview', 'qr_whatsapp', 'admin_manual']
+        && data.paymentRef is string
+        && data.paymentRef.size() <= 120
+        && data.payerHint is string
+        && data.payerHint.size() <= 80
+        && data.paidAmountUsd is number
+        && data.paidAmountUsd >= 0
+        && data.paidAmountUsd <= 10000
+        && data.claimUsername is string
+        && data.claimUsername.size() <= 120
+        && data.claimNote is string
+        && data.claimNote.size() <= 300
+        && data.claimedAt is string
+        && data.claimedAt.size() <= 40
+        && data.paidAt is string
+        && data.paidAt.size() <= 40
+        && data.expiresAt is string
+        && data.expiresAt.size() <= 40
+        && (!('preapprovalId' in data) || (data.preapprovalId is string && data.preapprovalId.size() <= 128))
+        && data.lastSeenAt is string
+        && data.lastSeenAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function matchesValidPreapproval(data) {
+      return 'preapprovalId' in data
+        && data.preapprovalId is string
+        && data.preapprovalId.size() == 64
+        && data.preapprovalId.matches('^[a-f0-9]+$')
+        && exists(/databases/$(database)/documents/memberPreapprovals/$(data.preapprovalId))
+        && get(/databases/$(database)/documents/memberPreapprovals/$(data.preapprovalId)).data.email == request.auth.token.email.lower()
+        && get(/databases/$(database)/documents/memberPreapprovals/$(data.preapprovalId)).data.plan == 'pro'
+        && data.plan == 'pro'
+        && data.paymentStatus == 'paid'
+        && data.paymentRef == get(/databases/$(database)/documents/memberPreapprovals/$(data.preapprovalId)).data.paymentRef
+        && data.paymentProvider == get(/databases/$(database)/documents/memberPreapprovals/$(data.preapprovalId)).data.paymentProvider
+        && data.paidAt == get(/databases/$(database)/documents/memberPreapprovals/$(data.preapprovalId)).data.paidAt
+        && data.expiresAt == get(/databases/$(database)/documents/memberPreapprovals/$(data.preapprovalId)).data.expiresAt;
+    }
+
+    function isValidMemberPreapproval(data) {
+      return data.keys().hasAll(['email', 'plan', 'paymentProvider', 'paymentRef', 'paidAt', 'expiresAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'plan', 'paymentProvider', 'paymentRef', 'claimNote', 'paidAt', 'expiresAt', 'updatedAt'])
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.plan in ['free', 'pro']
+        && data.paymentProvider in ['none', 'qr_whatsapp', 'admin_manual']
+        && data.paymentRef is string
+        && data.paymentRef.size() <= 120
+        && (!('claimNote' in data) || (data.claimNote is string && data.claimNote.size() <= 300))
+        && data.paidAt is string
+        && data.paidAt.size() <= 40
+        && data.expiresAt is string
+        && data.expiresAt.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformBillingConfig(data) {
+      return data.keys().hasAll(['whatsappNumber', 'paymentInstructions', 'hasQrCode', 'qrMime', 'qrUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['whatsappNumber', 'paymentInstructions', 'hasQrCode', 'qrMime', 'qrUpdatedAt', 'updatedAt'])
+        && data.whatsappNumber is string
+        && data.whatsappNumber.size() >= 6
+        && data.whatsappNumber.size() <= 30
+        && data.paymentInstructions is string
+        && data.paymentInstructions.size() <= 1000
+        && data.hasQrCode is bool
+        && data.qrMime is string
+        && data.qrMime.size() <= 40
+        && data.qrUpdatedAt is string
+        && data.qrUpdatedAt.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformQr(data) {
+      return data.keys().hasAll(['mimeType', 'dataBase64', 'updatedAt'])
+        && data.keys().hasOnly(['mimeType', 'dataBase64', 'updatedAt'])
+        && data.mimeType is string
+        && data.mimeType in ['image/png', 'image/jpeg', 'image/webp']
+        && data.dataBase64 is string
+        && data.dataBase64.size() >= 1
+        && data.dataBase64.size() <= 800000
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isSignedInVerified() && isValidId(userId) && request.auth.uid == userId;
       allow list: if false;
@@ -381,6 +514,17 @@ service cloud.firestore {
         allow delete: if isOwnerUserDoc(userId) && isValidId(itemId);
       }
 
+      match /receipts/{receiptId} {
+        allow get: if isOwnerUserDoc(userId) && isValidId(receiptId);
+        allow list: if false;
+        allow create: if isOwnerUserDoc(userId)
+          && isValidId(receiptId)
+          && isValidReceiptBlob(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwnerUserDoc(userId) && isValidId(receiptId);
+      }
+
       match /appSettings/{docId} {
         allow get: if isOwnerUserDoc(userId) && docId in ['general', 'khumsTax', 'subscription'];
         allow list: if false;
@@ -388,14 +532,14 @@ service cloud.firestore {
           && (
             (docId == 'general' && isValidGeneralSettings(incoming())) ||
             (docId == 'khumsTax' && isValidKhumsTaxSettings(incoming())) ||
-            (docId == 'subscription' && isValidSubscriptionSettings(incoming()))
+            (docId == 'subscription' && isValidSubscriptionSettings(incoming()) && (incoming().plan == 'free' || isAdmin()))
           )
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isOwnerUserDoc(userId)
           && (
             (docId == 'general' && isValidGeneralSettings(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'language', 'target', 'autoRefreshOnOpen', 'onboardingCompleted', 'khumsEnabled', 'monthlyFixedExpenses', 'updatedAt'])) ||
-            (docId == 'subscription' && isValidSubscriptionSettings(incoming()) && (existing().plan != 'pro' || incoming().plan == 'free') && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'paidAmountUsd', 'paymentProvider', 'paymentRef', 'payerHint', 'paidAt', 'expiresAt', 'updatedAt'])) ||
+            (docId == 'subscription' && isValidSubscriptionSettings(incoming()) && (incoming().plan == 'free' || isAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'paidAmountUsd', 'paymentProvider', 'paymentRef', 'payerHint', 'paidAt', 'expiresAt', 'updatedAt'])) ||
             (docId == 'khumsTax' && isValidKhumsTaxSettings(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly([
               'khumsYearDate', 'khumsMethod', 'khumsBankCash', 'khumsHandCash',
               'khumsPortfolioValue', 'khumsConsumablesValue', 'khumsReceivables',
@@ -412,6 +556,75 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow delete: if false;
       }
+    }
+
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && (isAdmin() || (isSignedInVerified() && request.auth.uid == memberId));
+      allow list: if isAdmin();
+      allow create: if isValidId(memberId)
+        && isValidMemberRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isSignedInVerified()
+            && request.auth.uid == memberId
+            && incoming().uid == request.auth.uid
+            && incoming().email == request.auth.token.email.lower()
+            && (
+              (incoming().plan == 'free' && incoming().paymentStatus == 'none' && incoming().paidAmountUsd == 0 && incoming().paymentProvider == 'none' && incoming().paymentRef == '' && incoming().paidAt == '' && incoming().expiresAt == '')
+              || matchesValidPreapproval(incoming())
+            )
+          )
+        );
+      allow update: if isValidId(memberId)
+        && isValidMemberRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isSignedInVerified()
+            && request.auth.uid == memberId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'claimUsername', 'claimNote', 'claimedAt', 'paymentStatus', 'lastSeenAt', 'updatedAt'])
+            && incoming().plan == existing().plan
+            && incoming().paidAmountUsd == existing().paidAmountUsd
+            && incoming().paymentProvider == existing().paymentProvider
+            && incoming().paymentRef == existing().paymentRef
+            && incoming().paidAt == existing().paidAt
+            && incoming().expiresAt == existing().expiresAt
+            && (
+              incoming().paymentStatus == existing().paymentStatus ||
+              (existing().plan != 'pro' && incoming().paymentStatus == 'pending_verification')
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(memberId);
+    }
+
+    match /memberPreapprovals/{preId} {
+      allow get: if isValidId(preId) && (isAdmin() || (isSignedInVerified() && (resource == null || resource.data.email == request.auth.token.email.lower())));
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(preId)
+        && isValidMemberPreapproval(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(preId);
+    }
+
+    match /platformConfig/{docId} {
+      allow get: if isSignedInVerified() && docId in ['billing', 'qr'];
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && (
+          (docId == 'billing' && isValidPlatformBillingConfig(incoming())) ||
+          (docId == 'qr' && isValidPlatformQr(incoming()))
+        )
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && docId == 'qr';
     }
 
     match /test/connection {

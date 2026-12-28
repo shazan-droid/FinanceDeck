@@ -231,8 +231,9 @@ export interface RefreshPricesResponse {
   skippedFixedCount: number;
   failed: Array<{ symbol: string; reason: string }>;
   details: Array<{ symbol: string; price: number; source: string }>;
+  updates?: Array<{ id: number; price: number; updated: string; source?: PriceSource }>;
   message: string;
-  state: FinanceState;
+  state?: FinanceState;
 }
 
 export const INCOME_CATEGORIES = [
