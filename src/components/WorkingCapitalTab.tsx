@@ -38,6 +38,7 @@ import { Modal } from './Modal';
 interface WorkingCapitalTabProps {
   state: FinanceState;
   language: AppLanguage;
+  quickAction?: { direction: 'expense' | 'income'; nonce: number } | null;
   onSaveBalance: (
     payload: {
       date: string;
@@ -93,6 +94,7 @@ const INCOME_SET = new Set<string>(INCOME_CATEGORIES);
 export function WorkingCapitalTab({
   state,
   language,
+  quickAction,
   onSaveBalance,
   onDeleteBalance,
   onTransferBanks,
@@ -384,7 +386,7 @@ export function WorkingCapitalTab({
   const [txDate, setTxDate] = useState(todayIso());
   const [txActivity, setTxActivity] = useState<TransactionActivity>('operating');
   const [txDirection, setTxDirection] = useState<'income' | 'expense'>('expense');
-  const [txCategory, setTxCategory] = useState<string>('Food & groceries');
+  const [txCategory, setTxCategory] = useState<string>('Food & meals');
   const [txDesc, setTxDesc] = useState('');
   const [txAmount, setTxAmount] = useState('');
   const [txReceiptId, setTxReceiptId] = useState('');
@@ -411,12 +413,12 @@ export function WorkingCapitalTab({
     };
   }, []);
 
-  const openAddTx = () => {
+  const openAddTx = (presetDirection: 'expense' | 'income' = 'expense') => {
     setEditingTx(null);
     setTxDate(todayIso());
     setTxActivity('operating');
-    setTxDirection('expense');
-    setTxCategory('Food & groceries');
+    setTxDirection(presetDirection);
+    setTxCategory(presetDirection === 'income' ? 'Allowance / Stipend' : 'Food & meals');
     setTxDesc('');
     setTxAmount('');
     setTxReceiptId('');
@@ -427,6 +429,11 @@ export function WorkingCapitalTab({
     setSavingTx(false);
     setTxModalOpen(true);
   };
+
+  useEffect(() => {
+    if (!quickAction) return;
+    openAddTx(quickAction.direction);
+  }, [quickAction?.nonce]);
 
   const openEditTx = (row: TransactionEntry) => {
     setEditingTx(row);
@@ -447,9 +454,19 @@ export function WorkingCapitalTab({
 
   const handleCategoryChange = (nextCategory: string) => {
     setTxCategory(nextCategory);
-    if (EXPENSE_SET.has(nextCategory) || /expense|rent|food|bill|utility|tax/i.test(nextCategory)) {
+    if (
+      EXPENSE_SET.has(nextCategory) ||
+      /expense|rent|hostel|food|meal|tuition|book|bill|utility|data|transport|social|tax/i.test(
+        nextCategory
+      )
+    ) {
       setTxDirection('expense');
-    } else if (INCOME_SET.has(nextCategory) || /salary|income|dividend|sale/i.test(nextCategory)) {
+    } else if (
+      INCOME_SET.has(nextCategory) ||
+      /allowance|stipend|heslb|scholarship|freelance|salary|income|dividend|sale/i.test(
+        nextCategory
+      )
+    ) {
       setTxDirection('income');
     }
   };
@@ -537,31 +554,30 @@ export function WorkingCapitalTab({
     }
   };
 
-  const currentRatio = snapshot.cl > 0 ? (snapshot.ca / snapshot.cl).toFixed(2) : 'n/a';
-
   return (
     <div className="space-y-6">
       <KpiStrip
         items={[
           {
-            label: 'Working capital',
+            label: 'Available cash',
             value: formatShillings(snapshot.wc, currency),
             tone: snapshot.wc > 0 ? 'positive' : snapshot.wc < 0 ? 'negative' : 'default',
+            sublabel: 'Cash & wallets minus debts',
           },
           {
-            label: 'Current ratio',
-            value: currentRatio,
-            sublabel: 'Current assets / liabilities',
+            label: 'Cash in bank & wallets',
+            value: formatShillings(snapshot.bank + snapshot.hand, currency),
+            sublabel: 'Bank + mobile money + cash',
           },
           {
-            label: 'Monthly burn',
+            label: 'Monthly spending',
             value: formatShillings(runway.burn, currency),
-            sublabel: '90-day operating outflow avg',
+            sublabel: '90-day average outflow',
           },
           {
             label: 'Cash runway',
             value: runway.months !== null ? `${runway.months.toFixed(1)} months` : 'n/a',
-            sublabel: 'Bank + hand cash coverage',
+            sublabel: 'How long current cash lasts',
           },
         ]}
       />
@@ -571,7 +587,7 @@ export function WorkingCapitalTab({
           <div>
             <h2 className="text-sm font-semibold text-white">{t.wcTitleAssets}</h2>
             <p className="mt-0.5 text-xs text-[#808080]">
-              Cash in bank, cash in hand, short-term receivables, and payables in TZS.
+              Track bank accounts, mobile money wallets, pocket cash &amp; money you owe or are owed.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
@@ -626,8 +642,8 @@ export function WorkingCapitalTab({
           </div>
         ) : (
           <>
-            {/* Mobile stacked list */}
-            <div className="divide-y divide-[#1E1E1E] md:hidden">
+            {/* Mobile & Tablet stacked list */}
+            <div className="divide-y divide-[#1E1E1E] lg:hidden">
               {currentItems.map((row) => (
                 <div key={row.id} className="flex items-start justify-between gap-3 px-4 py-3.5">
                   <div className="min-w-0 flex-1">
@@ -665,7 +681,7 @@ export function WorkingCapitalTab({
             </div>
 
             {/* Desktop table */}
-            <div className="hidden overflow-x-auto md:block">
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#C1121F]/70 bg-[#0E0E0E] text-xs font-semibold text-[#9A9A9A]">
@@ -727,8 +743,7 @@ export function WorkingCapitalTab({
           <div>
             <h2 className="text-sm font-semibold text-white">{t.wcTitleLedger}</h2>
             <p className="mt-0.5 text-xs text-[#808080]">
-              Expenses automatically record as negative (-), with optional receipt attachments in{' '}
-              {currency}.
+              Log daily spending, allowances &amp; side-hustle income in {currency}.
             </p>
           </div>
 
@@ -744,13 +759,13 @@ export function WorkingCapitalTab({
               />
             </div>
 
-            <div className="grid w-full grid-cols-4 rounded-md border border-[#2A2A2A] bg-[#0B0B0B] p-0.5 sm:flex sm:w-auto sm:items-center">
+            <div className="flex w-full items-center gap-0.5 overflow-x-auto rounded-md border border-[#2A2A2A] bg-[#0B0B0B] p-0.5 sm:w-auto">
               {(['all', 'operating', 'investing', 'financing'] as const).map((act) => (
                 <button
                   key={act}
                   type="button"
                   onClick={() => setTxActivityFilter(act)}
-                  className={`min-h-[36px] whitespace-nowrap rounded px-2 py-1 text-xs font-medium capitalize transition-colors sm:min-h-0 sm:px-2.5 ${
+                  className={`min-h-[36px] shrink-0 whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium capitalize transition-colors sm:min-h-0 ${
                     txActivityFilter === act
                       ? 'bg-[#222222] text-white'
                       : 'text-[#8A8A8A] hover:text-white'
@@ -761,7 +776,7 @@ export function WorkingCapitalTab({
               ))}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 onClick={() => {
@@ -811,7 +826,7 @@ export function WorkingCapitalTab({
 
               <button
                 type="button"
-                onClick={openAddTx}
+                onClick={() => openAddTx('expense')}
                 className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#C1121F] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#D91A28] sm:min-h-0"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -854,17 +869,17 @@ export function WorkingCapitalTab({
             {transactions.length === 0 && (
               <button
                 type="button"
-                onClick={openAddTx}
+                onClick={() => openAddTx('expense')}
                 className="mt-3 min-h-[40px] rounded-md border border-[#303030] px-4 py-2 text-xs font-medium text-white transition-colors hover:border-[#C1121F]"
               >
-                Log First Transaction
+                Log First Entry
               </button>
             )}
           </div>
         ) : (
           <>
-            {/* Mobile stacked cash flow list */}
-            <div className="divide-y divide-[#1E1E1E] md:hidden">
+            {/* Mobile & Tablet stacked cash flow list */}
+            <div className="divide-y divide-[#1E1E1E] lg:hidden">
               {filteredTx.map((row) => (
                 <div key={row.id} className="flex items-start justify-between gap-3 px-4 py-3.5">
                   <div className="min-w-0 flex-1">
@@ -924,7 +939,7 @@ export function WorkingCapitalTab({
             </div>
 
             {/* Desktop table */}
-            <div className="hidden overflow-x-auto md:block">
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#C1121F]/70 bg-[#0E0E0E] text-xs font-semibold text-[#9A9A9A]">
@@ -1075,7 +1090,7 @@ export function WorkingCapitalTab({
                 type="text"
                 value={balName}
                 onChange={(e) => setBalName(e.target.value)}
-                placeholder="e.g., Cash wallet or trade receivable"
+                placeholder="e.g., Cash wallet, owed by roommate, hostel deposit"
                 className="h-10 rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-3 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:text-sm"
               />
             </label>
@@ -1199,7 +1214,7 @@ export function WorkingCapitalTab({
               type="text"
               value={txDesc}
               onChange={(e) => setTxDesc(e.target.value)}
-              placeholder="Optional notes"
+              placeholder="e.g., Cafeteria lunch, daladala, weekly bundle"
               className="h-10 rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-3 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:text-sm"
             />
           </label>

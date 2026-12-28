@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
-  Copy,
+  ChevronDown,
+  ChevronUp,
   Eye,
   FileDown,
-  FileSpreadsheet,
   Lock,
+  Minus,
+  Plus,
   Printer,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
 import type { AppLanguage, FinanceState, MonthlyFixedExpense } from '../types';
 import { getTranslations } from '../utils/i18n';
-import {
-  exportBalanceSheetCsv,
-  exportCashFlowCsv,
-  exportHoldingsCsv,
-  type GeneratedCsvResult,
-} from '../utils/csvExports';
 import { firstDayOfMonthIso, formatShillings, todayIso } from '../utils/format';
 import {
   computeExpenseBreakdown,
@@ -45,6 +41,7 @@ interface OverviewTabProps {
     monthlyFixedExpenses?: MonthlyFixedExpense[];
   }) => Promise<void>;
   onNavigateTab: (tab: 'working-capital' | 'long-term' | 'investments') => void;
+  onQuickAddTransaction: (direction: 'expense' | 'income') => void;
   onOpenStatementImport: () => void;
   onOpenSetup: () => void;
   onRequirePro: (feature: 'ai_import' | 'reports') => void;
@@ -60,6 +57,7 @@ export function OverviewTab({
   onToDateChange,
   onSaveSettings,
   onNavigateTab,
+  onQuickAddTransaction,
   onOpenStatementImport,
   onOpenSetup,
   onRequirePro,
@@ -71,19 +69,11 @@ export function OverviewTab({
   const isPro = settings.plan === 'pro';
 
   const [targetInput, setTargetInput] = useState(String(settings.target));
+  const [showOptions, setShowOptions] = useState(false);
   const [reportNotice, setReportNotice] = useState<string>('');
   const [reportError, setReportError] = useState<string>('');
-  const [lastDownload, setLastDownload] = useState<{
-    filename: string;
-    blobUrl: string;
-    title: string;
-    isPdf: boolean;
-    pageCount?: number;
-    csvText?: string;
-    rowCount?: number;
-  } | null>(null);
+  const [lastDownload, setLastDownload] = useState<GeneratedPdfResult | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [copiedCsv, setCopiedCsv] = useState(false);
   const prevUrlRef = useRef<string | null>(null);
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
 
@@ -99,39 +89,18 @@ export function OverviewTab({
     };
   }, []);
 
-  const registerExportResult = (
-    res:
-      | (GeneratedPdfResult & { csvText?: undefined; rowCount?: undefined })
-      | (GeneratedCsvResult & { pageCount?: undefined }),
-    isPdf: boolean,
-    openPreview: boolean
-  ) => {
+  const registerPdfResult = (res: GeneratedPdfResult) => {
     if (prevUrlRef.current && prevUrlRef.current !== res.blobUrl) {
       URL.revokeObjectURL(prevUrlRef.current);
     }
     prevUrlRef.current = res.blobUrl;
-    setCopiedCsv(false);
-    setLastDownload({
-      filename: res.filename,
-      blobUrl: res.blobUrl,
-      title: res.title,
-      isPdf,
-      pageCount: res.pageCount,
-      csvText: res.csvText,
-      rowCount: res.rowCount,
-    });
-    const detail = isPdf
-      ? res.pageCount
-        ? ` (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'})`
-        : ''
-      : typeof res.rowCount === 'number'
-        ? ` (${res.rowCount} ${res.rowCount === 1 ? 'row' : 'rows'})`
-        : '';
+    setLastDownload(res);
+    const detail = res.pageCount
+      ? ` (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'})`
+      : '';
     setReportNotice(`Prepared ${res.filename}${detail}`);
     setReportError('');
-    if (openPreview) {
-      setPreviewOpen(true);
-    }
+    setPreviewOpen(true);
   };
 
   const periodLabel = useMemo(
@@ -142,10 +111,30 @@ export function OverviewTab({
   const periodCashFlow = useMemo(
     () =>
       transactions
-        .filter((t) => (!fromDate || t.date >= fromDate) && (!toDate || t.date <= toDate))
-        .reduce((acc, t) => acc + t.amount, 0),
+        .filter((tx) => (!fromDate || tx.date >= fromDate) && (!toDate || tx.date <= toDate))
+        .reduce((acc, tx) => acc + tx.amount, 0),
     [transactions, fromDate, toDate]
   );
+
+  const thisMonthStats = useMemo(() => {
+    const startOfMonth = firstDayOfMonthIso();
+    const today = todayIso();
+    let spent = 0;
+    let received = 0;
+    for (const tx of transactions) {
+      if (tx.date < startOfMonth || tx.date > today) continue;
+      if (tx.amount < 0) spent += Math.abs(tx.amount);
+      else if (tx.amount > 0) received += tx.amount;
+    }
+    const plannedBudget = (settings.monthlyFixedExpenses || []).reduce(
+      (sum, item) => sum + (Number(item.amount) > 0 ? Number(item.amount) : 0),
+      0
+    );
+    const remaining = plannedBudget > 0 ? plannedBudget - spent : 0;
+    const pctUsed = plannedBudget > 0 ? Math.min(100, (spent / plannedBudget) * 100) : 0;
+    const rawPct = plannedBudget > 0 ? (spent / plannedBudget) * 100 : 0;
+    return { spent, received, plannedBudget, remaining, pctUsed, rawPct };
+  }, [transactions, settings.monthlyFixedExpenses]);
 
   const applyDatePreset = (preset: 'this_month' | 'last_month' | 'last_90' | 'ytd' | 'all') => {
     const now = new Date();
@@ -204,10 +193,8 @@ export function OverviewTab({
   const targetProgressItems = useMemo(() => {
     const items = [
       { label: 'Net worth', value: snapshot.nw, accent: true },
-      { label: 'Cash in bank', value: snapshot.bank, accent: false },
-      { label: 'Cash in hand', value: snapshot.hand, accent: false },
-      { label: 'Stocks & ETFs', value: snapshot.stocks, accent: false },
-      { label: 'Bonds & funds', value: snapshot.bf, accent: false },
+      { label: 'Cash & wallets', value: snapshot.bank + snapshot.hand, accent: false },
+      { label: 'Investments', value: snapshot.stocks + snapshot.bf, accent: false },
     ];
     return items.map((it) => ({
       ...it,
@@ -222,23 +209,22 @@ export function OverviewTab({
 
   const monthlySeries = useMemo(() => {
     const buckets = new Map<string, { month: string; income: number; expenses: number }>();
-    for (const t of transactions) {
-      if (t.activity !== 'operating') continue;
-      const month = t.date.slice(0, 7);
+    for (const tx of transactions) {
+      if (tx.activity !== 'operating') continue;
+      const month = tx.date.slice(0, 7);
       if (!month) continue;
       const cur = buckets.get(month) ?? { month, income: 0, expenses: 0 };
-      const val = t.amount;
-      if (val > 0) cur.income += val;
-      else if (val < 0) cur.expenses += Math.abs(val);
+      if (tx.amount > 0) cur.income += tx.amount;
+      else if (tx.amount < 0) cur.expenses += Math.abs(tx.amount);
       buckets.set(month, cur);
     }
-    return [...buckets.values()].sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
+    return [...buckets.values()].sort((a, b) => a.month.localeCompare(b.month)).slice(-6);
   }, [transactions]);
 
-  const maxMonthlyVal = useMemo(() => {
-    const peak = Math.max(1, ...monthlySeries.flatMap((m) => [m.income, m.expenses]));
-    return peak;
-  }, [monthlySeries]);
+  const maxMonthlyVal = useMemo(
+    () => Math.max(1, ...monthlySeries.flatMap((m) => [m.income, m.expenses])),
+    [monthlySeries]
+  );
 
   const handleGenerateSingle = async (key: ReportKey) => {
     if (!isPro) {
@@ -251,8 +237,7 @@ export function OverviewTab({
         onRequirePro('reports');
         return;
       }
-      const res: GeneratedPdfResult = generatePdfReport(key, state, fromDate, toDate);
-      registerExportResult(res, true, true);
+      registerPdfResult(generatePdfReport(key, state, fromDate, toDate));
     } catch (e) {
       setReportError(`Export failed: ${(e as Error).message}`);
     }
@@ -269,44 +254,9 @@ export function OverviewTab({
         onRequirePro('reports');
         return;
       }
-      const res: GeneratedPdfResult = generateCombinedPdfPack(state, fromDate, toDate);
-      registerExportResult(res, true, true);
+      registerPdfResult(generateCombinedPdfPack(state, fromDate, toDate));
     } catch (e) {
       setReportError(`Export failed: ${(e as Error).message}`);
-    }
-  };
-
-  const handleCsvExport = async (type: 'cashflow' | 'holdings' | 'balance') => {
-    if (!isPro) {
-      onRequirePro('reports');
-      return;
-    }
-    try {
-      const ok = await onAuthorizeReport();
-      if (!ok) {
-        onRequirePro('reports');
-        return;
-      }
-      const res: GeneratedCsvResult =
-        type === 'cashflow'
-          ? exportCashFlowCsv(state, fromDate, toDate)
-          : type === 'holdings'
-            ? exportHoldingsCsv(state, toDate)
-            : exportBalanceSheetCsv(state, toDate);
-      registerExportResult(res, false, false);
-    } catch (e) {
-      setReportError(`CSV export failed: ${(e as Error).message}`);
-    }
-  };
-
-  const handleCopyCsv = async () => {
-    if (!lastDownload?.csvText) return;
-    try {
-      await navigator.clipboard.writeText(lastDownload.csvText);
-      setCopiedCsv(true);
-      window.setTimeout(() => setCopiedCsv(false), 2000);
-    } catch {
-      setPreviewOpen(true);
     }
   };
 
@@ -325,23 +275,13 @@ export function OverviewTab({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       <KpiStrip
         items={[
-          {
-            label: t.kpiNetWorth,
-            value: formatShillings(snapshot.nw, currency),
-            sublabel: `${((snapshot.nw / target) * 100).toFixed(2)}% ${t.ofTarget}`,
-          },
           {
             label: t.kpiWorkingCapital,
             value: formatShillings(snapshot.wc, currency),
             sublabel: t.currentMinusLiab,
-          },
-          {
-            label: t.kpiPortfolioValue,
-            value: formatShillings(snapshot.port, currency),
-            sublabel: t.portfolioSub,
           },
           {
             label: t.kpiPeriodCashFlow,
@@ -349,235 +289,361 @@ export function OverviewTab({
             tone: periodCashFlow > 0 ? 'positive' : periodCashFlow < 0 ? 'negative' : 'default',
             sublabel: periodLabel,
           },
+          {
+            label: t.kpiPortfolioValue,
+            value: formatShillings(snapshot.port, currency),
+            sublabel: t.portfolioSub,
+          },
+          {
+            label: t.kpiNetWorth,
+            value: formatShillings(snapshot.nw, currency),
+            sublabel: `${((snapshot.nw / target) * 100).toFixed(1)}% ${t.ofTarget}`,
+          },
         ]}
       />
 
-      {/* Filter & Goal Settings Toolbar */}
-      <section className="space-y-3 rounded-lg border border-[#242424] bg-[#121212] px-4 py-4 sm:px-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between">
-          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end sm:gap-4">
-            <label className="flex flex-col gap-1 text-xs text-[#9A9A9A]">
-              <span>{t.periodFrom}</span>
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => onFromDateChange(e.target.value)}
-                className="font-mono-nums h-10 w-full rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-3 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:w-auto sm:text-sm"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-[#9A9A9A]">
-              <span>{t.periodTo}</span>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => onToDateChange(e.target.value)}
-                className="font-mono-nums h-10 w-full rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-3 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:w-auto sm:text-sm"
-              />
-            </label>
+      {/* Clean Action & Period Bar */}
+      <section className="rounded-lg border border-[#242424] bg-[#121212] px-4 py-3.5 sm:px-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          {/* Left: Quick Date Presets */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0">
+            {(
+              [
+                { key: 'this_month', label: t.thisMonth },
+                { key: 'last_month', label: t.lastMonth },
+                { key: 'last_90', label: t.last90Days },
+                { key: 'ytd', label: t.yearToDate },
+                { key: 'all', label: t.allDates },
+              ] as const
+            ).map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => applyDatePreset(p.key)}
+                className="min-h-[36px] shrink-0 whitespace-nowrap rounded border border-[#282828] bg-[#0B0B0B] px-2.5 py-1 text-xs text-[#CCCCCC] transition-colors hover:border-[#C1121F] hover:text-white sm:min-h-[34px]"
+              >
+                {p.label}
+              </button>
+            ))}
 
-            <label className="col-span-2 flex flex-col gap-1 text-xs text-[#9A9A9A] sm:col-span-1">
-              <span>{t.targetNetWorth}</span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={targetInput}
-                onChange={(e) => setTargetInput(e.target.value)}
-                onBlur={() => {
-                  const parsed = Number(targetInput.replace(/,/g, '').trim());
-                  if (Number.isFinite(parsed) && parsed > 0 && parsed !== settings.target) {
-                    void onSaveSettings({ target: parsed });
-                  } else {
-                    setTargetInput(String(settings.target));
-                  }
-                }}
-                className="font-mono-nums h-10 w-full rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-3 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:w-44 sm:text-sm"
-              />
-            </label>
+            <button
+              type="button"
+              onClick={() => setShowOptions((prev) => !prev)}
+              aria-expanded={showOptions}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#282828] bg-[#0B0B0B] px-2.5 py-1 text-xs font-medium text-[#BDBDBD] transition-colors hover:border-[#C1121F] hover:text-white sm:min-h-[34px]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{language === 'sw' ? 'Mipangilio' : 'More'}</span>
+              {showOptions ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+          {/* Right: 1-Tap Logging Shortcuts */}
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
             <button
               type="button"
-              onClick={onOpenSetup}
-              className="inline-flex min-h-[42px] shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-[#2C2C2C] bg-[#0B0B0B] px-3 text-xs font-medium text-[#E0E0E0] transition-colors hover:border-[#C1121F] hover:text-white sm:h-9 sm:min-h-0 sm:px-3.5"
+              onClick={() => onQuickAddTransaction('income')}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-800/70 bg-emerald-950/30 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-900/50 sm:min-h-0 sm:py-2"
             >
-              {t.setupAndFixed}
+              <Plus className="h-3.5 w-3.5" />
+              {language === 'sw' ? 'Mapato' : 'Add Income'}
             </button>
-
             <button
               type="button"
-              onClick={() => {
-                if (!isPro) {
-                  onRequirePro('ai_import');
-                  return;
-                }
-                onOpenStatementImport();
-              }}
-              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#2C2C2C] bg-[#0B0B0B] px-3 text-xs font-medium text-[#E0E0E0] transition-colors hover:border-[#C1121F] hover:text-white sm:h-9 sm:min-h-0 sm:px-3.5"
+              onClick={() => onQuickAddTransaction('expense')}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#C1121F] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#D91A28] sm:min-h-0 sm:py-2"
             >
-              {isPro ? (
-                <Sparkles className="h-3.5 w-3.5 text-[#C1121F]" />
-              ) : (
-                <Lock className="h-3.5 w-3.5 text-[#C1121F]" />
-              )}
-              <span>{t.importStatementAi}</span>
+              <Minus className="h-3.5 w-3.5" />
+              {language === 'sw' ? 'Matumizi' : 'Add Expense'}
             </button>
+          </div>
+        </div>
 
-            <div
-              role="group"
-              aria-label="Language"
-              className="inline-flex min-h-[42px] items-center rounded-md border border-[#2C2C2C] bg-[#0B0B0B] p-0.5 sm:h-9 sm:min-h-0"
-            >
-              {(['en', 'sw'] as const).map((lang) => (
-                <button
-                  key={lang}
-                  type="button"
-                  onClick={() => void onSaveSettings({ language: lang })}
-                  className={`flex-1 rounded px-2.5 py-1 text-xs font-semibold uppercase transition-colors sm:flex-initial ${
-                    language === lang
-                      ? 'bg-[#C1121F] text-white'
-                      : 'text-[#9A9A9A] hover:text-white'
-                  }`}
-                >
-                  {lang}
-                </button>
-              ))}
+        {/* Collapsible Secondary Settings & Tools */}
+        {showOptions && (
+          <div className="mt-3.5 flex flex-col gap-3 border-t border-[#202020] pt-3.5 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between">
+            <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-end">
+              <label className="flex flex-col gap-1 text-xs text-[#9A9A9A]">
+                <span>{t.periodFrom}</span>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => onFromDateChange(e.target.value)}
+                  className="font-mono-nums h-10 w-full rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-2.5 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:w-auto sm:text-xs"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-[#9A9A9A]">
+                <span>{t.periodTo}</span>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => onToDateChange(e.target.value)}
+                  className="font-mono-nums h-10 w-full rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-2.5 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:w-auto sm:text-xs"
+                />
+              </label>
+              <label className="min-[400px]:col-span-2 flex flex-col gap-1 text-xs text-[#9A9A9A] sm:col-span-1">
+                <span>{t.targetNetWorth}</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={targetInput}
+                  onChange={(e) => setTargetInput(e.target.value)}
+                  onBlur={() => {
+                    const parsed = Number(targetInput.replace(/,/g, '').trim());
+                    if (Number.isFinite(parsed) && parsed > 0 && parsed !== settings.target) {
+                      void onSaveSettings({ target: parsed });
+                    } else {
+                      setTargetInput(String(settings.target));
+                    }
+                  }}
+                  className="font-mono-nums h-10 w-full rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-2.5 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:w-40 sm:text-xs"
+                />
+              </label>
             </div>
 
-            <label className="flex min-h-[42px] cursor-pointer items-center gap-2 text-sm text-[#CCCCCC] sm:h-9 sm:min-h-0">
-              <input
-                type="checkbox"
-                checked={settings.autoRefreshOnOpen}
-                onChange={(e) => void onSaveSettings({ autoRefreshOnOpen: e.target.checked })}
-                className="h-4 w-4 accent-[#C1121F]"
-              />
-              <span className="whitespace-nowrap">{t.autoUpdatePrices}</span>
-            </label>
-          </div>
-        </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenSetup}
+                className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md border border-[#2C2C2C] bg-[#0B0B0B] px-3 text-xs font-medium text-[#E0E0E0] transition-colors hover:border-[#C1121F] hover:text-white"
+              >
+                {t.setupAndFixed}
+              </button>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-[#1E1E1E] pt-3 text-xs">
-          <span className="text-[#8A8A8A]">{t.quickRange}</span>
-          {(
-            [
-              { key: 'this_month', label: t.thisMonth },
-              { key: 'last_month', label: t.lastMonth },
-              { key: 'last_90', label: t.last90Days },
-              { key: 'ytd', label: t.yearToDate },
-              { key: 'all', label: t.allDates },
-            ] as const
-          ).map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => applyDatePreset(p.key)}
-              className="min-h-[36px] rounded border border-[#282828] bg-[#0B0B0B] px-3 py-1.5 text-xs text-[#CCCCCC] transition-colors hover:border-[#C1121F] hover:text-white sm:min-h-0 sm:px-2.5 sm:py-1"
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isPro) {
+                    onRequirePro('ai_import');
+                    return;
+                  }
+                  onOpenStatementImport();
+                }}
+                className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#2C2C2C] bg-[#0B0B0B] px-3 text-xs font-medium text-[#E0E0E0] transition-colors hover:border-[#C1121F] hover:text-white"
+              >
+                {isPro ? (
+                  <Sparkles className="h-3.5 w-3.5 text-[#C1121F]" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5 text-[#C1121F]" />
+                )}
+                <span>{t.importStatementAi}</span>
+              </button>
+
+              <div
+                role="group"
+                aria-label="Language"
+                className="inline-flex h-9 items-center rounded-md border border-[#2C2C2C] bg-[#0B0B0B] p-0.5"
+              >
+                {(['en', 'sw'] as const).map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    onClick={() => void onSaveSettings({ language: lang })}
+                    className={`rounded px-2.5 py-1 text-xs font-semibold uppercase transition-colors ${
+                      language === lang
+                        ? 'bg-[#C1121F] text-white'
+                        : 'text-[#9A9A9A] hover:text-white'
+                    }`}
+                  >
+                    {lang}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex h-9 cursor-pointer items-center gap-2 text-xs text-[#CCCCCC]">
+                <input
+                  type="checkbox"
+                  checked={settings.autoRefreshOnOpen}
+                  onChange={(e) => void onSaveSettings({ autoRefreshOnOpen: e.target.checked })}
+                  className="h-3.5 w-3.5 accent-[#C1121F]"
+                />
+                <span className="whitespace-nowrap">{t.autoUpdatePrices}</span>
+              </label>
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* Primary Charts: Net Worth Progress + Monthly Flows + Expenses Pie */}
-      <section className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-3">
-        <div className="rounded-lg border border-[#242424] bg-[#121212] p-4 sm:p-5">
-          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-sm font-semibold text-white">
-              Net worth is {((snapshot.nw / target) * 100).toFixed(2)}% of target
-            </h2>
-            <span className="font-mono-nums text-xs text-[#8A8A8A]">
-              Target {formatShillings(target, currency, 0)}
-            </span>
-          </div>
+      {/* Primary Visuals: Student Monthly Budget + Spending Breakdown + Goal Progress */}
+      <section className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {/* Card 1: Monthly Budget Check */}
+        <div className="flex flex-col justify-between rounded-lg border border-[#242424] bg-[#121212] p-4 sm:p-5">
+          <div>
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold text-white">
+                {language === 'sw' ? 'Bajeti ya mwezi huu' : 'This month budget'}
+              </h2>
+              {thisMonthStats.plannedBudget > 0 && (
+                <span
+                  className={`font-mono-nums text-xs font-medium ${
+                    thisMonthStats.remaining >= 0 ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                >
+                  {thisMonthStats.remaining >= 0
+                    ? `${formatShillings(thisMonthStats.remaining, currency, 0)} left`
+                    : `${formatShillings(Math.abs(thisMonthStats.remaining), currency, 0)} over`}
+                </span>
+              )}
+            </div>
 
-          <div className="space-y-3.5">
-            {targetProgressItems.map((row) => {
-              const barWidth = Math.max(0, Math.min(100, (row.pct / maxTargetPct) * 100));
-              const targetMarkerLeft = (100 / maxTargetPct) * 100;
-
-              return (
-                <div key={row.label} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className={row.accent ? 'font-semibold text-white' : 'text-[#B0B0B0]'}>
-                      {row.label}
+            {thisMonthStats.plannedBudget > 0 ? (
+              <div className="mt-4 space-y-3">
+                <div>
+                  <div className="mb-1.5 flex items-baseline justify-between text-xs">
+                    <span className="text-[#9A9A9A]">
+                      {language === 'sw' ? 'Imetumika' : 'Spent'}
                     </span>
-                    <span className="font-mono-nums text-right text-[#D4D4D4]">
-                      {formatShillings(row.value, currency, 0)} · {row.pct.toFixed(2)}%
+                    <span className="font-mono-nums text-white">
+                      {formatShillings(thisMonthStats.spent, currency, 0)} /{' '}
+                      {formatShillings(thisMonthStats.plannedBudget, currency, 0)}
                     </span>
                   </div>
-                  <div className="relative h-5 w-full overflow-hidden rounded bg-[#1A1A1A]">
+                  <div className="h-3 w-full overflow-hidden rounded bg-[#1A1A1A]">
                     <div
                       className={`h-full transition-all duration-300 ${
-                        row.accent ? 'bg-[#C1121F]' : 'bg-[#6F6F6F]'
+                        thisMonthStats.rawPct > 100
+                          ? 'bg-red-500'
+                          : thisMonthStats.rawPct > 80
+                            ? 'bg-amber-500'
+                            : 'bg-[#C1121F]'
                       }`}
-                      style={{ width: `${barWidth}%` }}
-                    />
-                    <div
-                      aria-hidden="true"
-                      title="100% Target"
-                      className="absolute inset-y-0 border-r border-dashed border-[#C1121F]/70"
-                      style={{ left: `${targetMarkerLeft}%` }}
+                      style={{ width: `${thisMonthStats.pctUsed}%` }}
                     />
                   </div>
+                  <p className="font-mono-nums mt-1.5 text-[11px] text-[#8A8A8A]">
+                    {thisMonthStats.rawPct.toFixed(0)}% of planned monthly budget
+                  </p>
                 </div>
-              );
-            })}
+
+                <div className="grid grid-cols-2 gap-3 border-t border-[#202020] pt-3">
+                  <div>
+                    <p className="text-[11px] text-[#8A8A8A]">
+                      {language === 'sw' ? 'Imepokelewa' : 'Received'}
+                    </p>
+                    <p className="font-mono-nums mt-0.5 text-sm font-semibold text-emerald-400">
+                      {formatShillings(thisMonthStats.received, currency, 0)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#8A8A8A]">
+                      {language === 'sw' ? 'Matumizi' : 'Spent'}
+                    </p>
+                    <p className="font-mono-nums mt-0.5 text-sm font-semibold text-white">
+                      {formatShillings(thisMonthStats.spent, currency, 0)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 rounded border border-dashed border-[#2A2A2A] px-4 py-6 text-center">
+                <p className="text-xs text-[#9A9A9A]">
+                  {language === 'sw'
+                    ? 'Weka gharama zako za kila mwezi (hosteli, chakula, data, nauli) kufuatilia bajeti.'
+                    : 'Set your monthly student costs (hostel, meals, transport, data) to track your budget.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenSetup}
+                  className="mt-3 rounded-md border border-[#303030] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#C1121F]"
+                >
+                  {language === 'sw' ? 'Weka Bajeti' : 'Set Monthly Budget'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 border-t border-[#202020] pt-3.5">
+            <div className="mb-2 flex items-center justify-between text-[11px] text-[#8A8A8A]">
+              <span>{language === 'sw' ? 'Lengo la akiba' : 'Savings goal'}</span>
+              <span className="font-mono-nums">{formatShillings(target, currency, 0)}</span>
+            </div>
+            <div className="space-y-2.5">
+              {targetProgressItems.map((row) => {
+                const barWidth = Math.max(0, Math.min(100, (row.pct / maxTargetPct) * 100));
+                return (
+                  <div key={row.label} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className={row.accent ? 'font-medium text-white' : 'text-[#A8A8A8]'}>
+                        {row.label}
+                      </span>
+                      <span className="font-mono-nums text-[#D4D4D4]">
+                        {row.pct.toFixed(0)}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded bg-[#1A1A1A]">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          row.accent ? 'bg-[#C1121F]' : 'bg-[#6F6F6F]'
+                        }`}
+                        style={{ width: `${barWidth}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
 
+        {/* Card 2: Income vs Spending (Last 6 Months) */}
         <div className="flex flex-col rounded-lg border border-[#242424] bg-[#121212] p-4 sm:p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-white">
-              Operating income vs expenses (12m)
+              {language === 'sw' ? 'Mapato vs matumizi (miezi 6)' : 'Income vs spending (6m)'}
             </h2>
             <div className="flex items-center gap-3 text-xs text-[#9A9A9A]">
               <span className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 bg-[#C1121F]" />
-                Income
+                {language === 'sw' ? 'Mapato' : 'In'}
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 bg-[#8E8E8E]" />
-                Expenses
+                <span className="inline-block h-2.5 w-2.5 bg-[#707070]" />
+                {language === 'sw' ? 'Matumizi' : 'Out'}
               </span>
             </div>
           </div>
 
           {monthlySeries.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded border border-dashed border-[#2A2A2A] px-6 py-10 text-center">
-              <p className="text-sm text-[#9A9A9A]">
-                No operating cash flow transactions recorded yet.
+              <p className="text-xs text-[#9A9A9A]">
+                {language === 'sw'
+                  ? 'Hakuna miamala bado. Ongeza ya kwanza!'
+                  : 'No income or expenses logged yet.'}
               </p>
               <button
                 type="button"
-                onClick={() => onNavigateTab('working-capital')}
-                className="mt-3 min-h-[40px] rounded-md border border-[#303030] px-4 py-2 text-xs font-medium text-white transition-colors hover:border-[#C1121F]"
+                onClick={() => onQuickAddTransaction('expense')}
+                className="mt-3 rounded-md border border-[#303030] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#C1121F]"
               >
-                Log First Transaction
+                {language === 'sw' ? 'Ongeza Matumizi' : 'Log First Expense'}
               </button>
             </div>
           ) : (
-            <div className="overflow-x-auto pb-1">
-              <div className="flex min-w-[280px] flex-1 items-end gap-2 pt-4">
+            <div className="flex-1 overflow-x-auto pb-1">
+              <div className="flex min-w-[260px] items-end gap-3 pt-4">
                 {monthlySeries.map((m) => {
-                  const incH = Math.max(2, (m.income / maxMonthlyVal) * 150);
-                  const expH = Math.max(2, (m.expenses / maxMonthlyVal) * 150);
+                  const incH = Math.max(3, (m.income / maxMonthlyVal) * 160);
+                  const expH = Math.max(3, (m.expenses / maxMonthlyVal) * 160);
                   return (
                     <div key={m.month} className="flex flex-1 flex-col items-center gap-2">
-                      <div className="flex h-[156px] items-end gap-1">
+                      <div className="flex h-[168px] items-end gap-1.5">
                         <div
                           title={`${m.month} Income: ${formatShillings(m.income, currency)}`}
-                          className="w-2.5 rounded-t-xs bg-[#C1121F] sm:w-3"
+                          className="w-3 rounded-t-xs bg-[#C1121F] sm:w-4"
                           style={{ height: `${m.income > 0 ? incH : 0}px` }}
                         />
                         <div
                           title={`${m.month} Expenses: ${formatShillings(m.expenses, currency)}`}
-                          className="w-2.5 rounded-t-xs bg-[#8E8E8E] sm:w-3"
+                          className="w-3 rounded-t-xs bg-[#707070] sm:w-4"
                           style={{ height: `${m.expenses > 0 ? expH : 0}px` }}
                         />
                       </div>
-                      <span className="font-mono-nums text-[10px] text-[#8A8A8A]">
-                        {m.month.slice(2)}
+                      <span className="font-mono-nums whitespace-nowrap text-[11px] text-[#8A8A8A]">
+                        {m.month.slice(5)}/{m.month.slice(2, 4)}
                       </span>
                     </div>
                   );
@@ -587,10 +653,12 @@ export function OverviewTab({
           )}
         </div>
 
-        {/* Expenses Pie Chart Card */}
-        <div className="flex flex-col rounded-lg border border-[#242424] bg-[#121212] p-4 sm:p-5">
+        {/* Card 3: Spending Pie Breakdown */}
+        <div className="flex flex-col rounded-lg border border-[#242424] bg-[#121212] p-4 sm:p-5 md:col-span-2 xl:col-span-1">
           <div className="mb-4 flex items-baseline justify-between gap-2">
-            <h2 className="text-sm font-semibold text-white">Expenses breakdown (period)</h2>
+            <h2 className="text-sm font-semibold text-white">
+              {language === 'sw' ? 'Mgawanyo wa matumizi' : 'Where money went'}
+            </h2>
             <span className="font-mono-nums text-xs text-[#8A8A8A]">
               {formatShillings(expenseBreakdown.totalExpenses, currency, 0)}
             </span>
@@ -598,23 +666,25 @@ export function OverviewTab({
 
           {expensePieSegments.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded border border-dashed border-[#2A2A2A] px-6 py-10 text-center">
-              <p className="text-sm text-[#9A9A9A]">
-                No expense outflows logged for {periodLabel}.
+              <p className="text-xs text-[#9A9A9A]">
+                {language === 'sw'
+                  ? `Hakuna matumizi kwa kipindi cha ${periodLabel}.`
+                  : `No expenses logged for ${periodLabel}.`}
               </p>
               <button
                 type="button"
                 onClick={() => onNavigateTab('working-capital')}
-                className="mt-3 rounded-md border border-[#303030] px-4 py-2 text-xs font-medium text-white transition-colors hover:border-[#C1121F]"
+                className="mt-3 rounded-md border border-[#303030] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#C1121F]"
               >
-                Log Expense
+                {language === 'sw' ? 'Fungua Matumizi' : 'Open Spending Log'}
               </button>
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-center gap-4 sm:flex-row lg:flex-col xl:flex-row">
               <div className="relative flex shrink-0 items-center justify-center">
                 <svg
-                  width="160"
-                  height="160"
+                  width="156"
+                  height="156"
                   viewBox="0 0 160 160"
                   role="img"
                   aria-label="Period expenses breakdown pie chart"
@@ -650,7 +720,10 @@ export function OverviewTab({
 
               <div className="w-full min-w-0 flex-1 space-y-2">
                 {expensePieSegments.map((seg) => (
-                  <div key={seg.category} className="flex items-center justify-between gap-2 text-xs">
+                  <div
+                    key={seg.category}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
                     <span className="flex min-w-0 items-center gap-2 text-[#D4D4D4]">
                       <span
                         className="inline-block h-2.5 w-2.5 shrink-0 rounded-xs"
@@ -659,7 +732,7 @@ export function OverviewTab({
                       <span className="truncate">{seg.category}</span>
                     </span>
                     <span className="font-mono-nums shrink-0 text-[#B0B0B0]">
-                      {seg.pct.toFixed(0)}% · {formatShillings(seg.amount, currency, 0)}
+                      {seg.pct.toFixed(0)}%
                     </span>
                   </div>
                 ))}
@@ -669,52 +742,27 @@ export function OverviewTab({
         </div>
       </section>
 
-      {/* PDF & CSV Financial Statements */}
+      {/* PDF Reports (CSV export buttons removed) */}
       <section className="rounded-lg border border-[#242424] bg-[#121212] p-4 sm:p-5">
-        <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
               <span>{t.reportsTitle}</span>
               {!isPro && <Lock className="h-3.5 w-3.5 text-[#C1121F]" />}
             </h2>
             <p className="mt-0.5 text-xs text-[#888888]">
-              <span className="font-mono-nums text-[#D4D4D4]">{periodLabel}</span> · {t.reportsSubtitle}
+              <span className="font-mono-nums text-[#D4D4D4]">{periodLabel}</span> ·{' '}
+              {t.reportsSubtitle}
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-            <button
-              type="button"
-              onClick={() => void handleCsvExport('cashflow')}
-              className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#2C2C2C] px-3 py-2 text-xs font-medium text-[#E0E0E0] transition-colors hover:border-[#C1121F] hover:text-white sm:min-h-0"
-            >
-              {isPro ? <FileSpreadsheet className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5 text-[#C1121F]" />}
-              Cash Flow CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCsvExport('holdings')}
-              className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#2C2C2C] px-3 py-2 text-xs font-medium text-[#E0E0E0] transition-colors hover:border-[#C1121F] hover:text-white sm:min-h-0"
-            >
-              {isPro ? <FileSpreadsheet className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5 text-[#C1121F]" />}
-              Holdings CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCsvExport('balance')}
-              className="col-span-2 inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#2C2C2C] px-3 py-2 text-xs font-medium text-[#E0E0E0] transition-colors hover:border-[#C1121F] hover:text-white sm:col-span-1 sm:min-h-0"
-            >
-              {isPro ? <FileSpreadsheet className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5 text-[#C1121F]" />}
-              Balance Sheet CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleGenerateAll()}
-              className="col-span-2 inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[#C1121F] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#D91A28] sm:col-span-1 sm:min-h-0"
-            >
-              {isPro ? <FileDown className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-              {t.generateAllPdf}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void handleGenerateAll()}
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[#C1121F] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#D91A28] sm:min-h-0"
+          >
+            {isPro ? <FileDown className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+            {t.generateAllPdf}
+          </button>
         </div>
 
         {!isPro && (
@@ -723,7 +771,7 @@ export function OverviewTab({
             <button
               type="button"
               onClick={() => onRequirePro('reports')}
-              className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-md bg-[#C1121F] px-4 py-1.5 font-semibold text-white transition-colors hover:bg-[#D91A28] sm:min-h-0"
+              className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-md bg-[#C1121F] px-4 py-1.5 font-semibold text-white transition-colors hover:bg-[#D91A28] sm:min-h-0"
             >
               {t.unlockProButton}
             </button>
@@ -731,7 +779,10 @@ export function OverviewTab({
         )}
 
         {reportError && (
-          <p className="mb-3 rounded-md border border-[#7F1D1D] bg-[#200A0C] px-4 py-2.5 text-xs text-red-400" role="alert">
+          <p
+            className="mb-3 rounded-md border border-[#7F1D1D] bg-[#200A0C] px-4 py-2.5 text-xs text-red-400"
+            role="alert"
+          >
             {reportError}
           </p>
         )}
@@ -743,44 +794,14 @@ export function OverviewTab({
           >
             <span className="text-emerald-400">{reportNotice}</span>
             <div className="flex flex-wrap items-center gap-3">
-              {lastDownload.isPdf ? (
-                <button
-                  type="button"
-                  onClick={() => setPreviewOpen(true)}
-                  className="inline-flex items-center gap-1.5 font-medium text-[#E0E0E0] hover:text-white"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  Preview / Print PDF
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyCsv()}
-                    className="inline-flex items-center gap-1.5 font-medium text-[#E0E0E0] hover:text-white"
-                  >
-                    {copiedCsv ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        Copied CSV
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy CSV
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewOpen(true)}
-                    className="inline-flex items-center gap-1.5 font-medium text-[#E0E0E0] hover:text-white"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    Preview CSV
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(true)}
+                className="inline-flex items-center gap-1.5 font-medium text-[#E0E0E0] hover:text-white"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Preview / Print PDF
+              </button>
               <a
                 href={lastDownload.blobUrl}
                 download={lastDownload.filename}
@@ -815,7 +836,7 @@ export function OverviewTab({
         </div>
       </section>
 
-      {/* In-app PDF & CSV Preview Modal (reliable inside sandboxed iframes) */}
+      {/* In-app PDF Preview Modal */}
       {previewOpen && lastDownload && (
         <div
           role="dialog"
@@ -829,42 +850,28 @@ export function OverviewTab({
                 <h3 className="truncate text-sm font-semibold text-white">{lastDownload.title}</h3>
                 <p className="font-mono-nums truncate text-xs text-[#8A8A8A]">
                   {lastDownload.filename}
-                  {lastDownload.isPdf && lastDownload.pageCount
+                  {lastDownload.pageCount
                     ? ` · ${lastDownload.pageCount} ${lastDownload.pageCount === 1 ? 'page' : 'pages'}`
-                    : ''}
-                  {!lastDownload.isPdf && typeof lastDownload.rowCount === 'number'
-                    ? ` · ${lastDownload.rowCount} ${lastDownload.rowCount === 1 ? 'row' : 'rows'}`
                     : ''}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {lastDownload.isPdf ? (
-                  <button
-                    type="button"
-                    onClick={handlePrintPdf}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[#323232] bg-[#1A1A1A] px-3 py-1.5 text-xs font-medium text-white hover:border-[#C1121F]"
-                  >
-                    <Printer className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Print / Save PDF</span>
-                    <span className="sm:hidden">Print</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyCsv()}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[#323232] bg-[#1A1A1A] px-3 py-1.5 text-xs font-medium text-white hover:border-[#C1121F]"
-                  >
-                    {copiedCsv ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedCsv ? 'Copied' : 'Copy CSV'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handlePrintPdf}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[#323232] bg-[#1A1A1A] px-3 py-1.5 text-xs font-medium text-white hover:border-[#C1121F]"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Print / Save PDF</span>
+                  <span className="sm:hidden">Print</span>
+                </button>
                 <a
                   href={lastDownload.blobUrl}
                   download={lastDownload.filename}
                   className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-[#C1121F] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#D91A28]"
                 >
                   <FileDown className="h-3.5 w-3.5" />
-                  {lastDownload.isPdf ? 'Save PDF' : 'Save CSV'}
+                  Save PDF
                 </a>
                 <button
                   type="button"
@@ -876,23 +883,15 @@ export function OverviewTab({
                 </button>
               </div>
             </div>
-            {lastDownload.isPdf ? (
-              <>
-                <iframe
-                  ref={previewFrameRef}
-                  src={lastDownload.blobUrl}
-                  title={lastDownload.title}
-                  className="h-full w-full flex-1 bg-white"
-                />
-                <div className="pb-safe border-t border-[#242424] bg-[#0B0B0B] px-4 py-2 text-[11px] text-[#8A8A8A] sm:px-5">
-                  If your browser preview blocks direct file downloads, click Print / Save PDF or open the app in a standalone tab.
-                </div>
-              </>
-            ) : (
-              <pre className="font-mono-nums pb-safe h-full w-full flex-1 overflow-auto bg-[#0B0B0B] p-4 text-xs leading-relaxed text-[#E0E0E0] sm:p-5">
-                {lastDownload.csvText || ''}
-              </pre>
-            )}
+            <iframe
+              ref={previewFrameRef}
+              src={lastDownload.blobUrl}
+              title={lastDownload.title}
+              className="h-full w-full flex-1 bg-white"
+            />
+            <div className="pb-safe border-t border-[#242424] bg-[#0B0B0B] px-4 py-2 text-[11px] text-[#8A8A8A] sm:px-5">
+              If your browser preview blocks direct file downloads, click Print / Save PDF or open the app in a standalone tab.
+            </div>
           </div>
         </div>
       )}

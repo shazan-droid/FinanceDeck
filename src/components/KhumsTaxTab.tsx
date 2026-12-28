@@ -36,7 +36,6 @@ interface KhumsTaxTabProps {
   state: FinanceState;
   language: AppLanguage;
   onSaveConfig: (config: KhumsTaxConfig) => Promise<void>;
-  onToggleKhums: (enabled: boolean) => Promise<void>;
   onRequirePro: (feature: 'taxes') => void;
 }
 
@@ -121,7 +120,6 @@ export function KhumsTaxTab({
   state,
   language,
   onSaveConfig,
-  onToggleKhums,
   onRequirePro,
 }: KhumsTaxTabProps) {
   const t = getTranslations(language);
@@ -319,29 +317,15 @@ export function KhumsTaxTab({
     return (
       <div className="mx-auto max-w-3xl space-y-5">
         <section className="rounded-xl border border-[#2A2A2A] bg-[#121212] p-5 sm:p-7">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="flex items-center gap-2 text-xs font-semibold tracking-wider text-[#C1121F] uppercase">
-                <Crown className="h-4 w-4" />
-                {t.planProTitle} · $5
-              </p>
-              <h2 className="mt-2 text-xl font-semibold tracking-tight text-white">
-                {t.taxesPaywallTitle}
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#A5A5A5]">{t.taxesPaywallBody}</p>
-            </div>
-
-            <label className="flex min-h-[42px] shrink-0 cursor-pointer items-center gap-2.5 self-start rounded-md border border-[#282828] bg-[#0B0B0B] px-3 py-2 text-xs text-[#D4D4D4]">
-              <input
-                type="checkbox"
-                checked={khumsEnabled}
-                onChange={(e) => void onToggleKhums(e.target.checked)}
-                className="h-4 w-4 accent-[#C1121F]"
-              />
-              <span className="whitespace-nowrap">
-                {t.khumsToggleLabel}: {khumsEnabled ? t.khumsOn : t.khumsOff}
-              </span>
-            </label>
+          <div>
+            <p className="flex items-center gap-2 text-xs font-semibold tracking-wider text-[#C1121F] uppercase">
+              <Crown className="h-4 w-4" />
+              {t.planProTitle} · $5
+            </p>
+            <h2 className="mt-2 text-xl font-semibold tracking-tight text-white">
+              {t.taxesPaywallTitle}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#A5A5A5]">{t.taxesPaywallBody}</p>
           </div>
 
           <ul className="mt-5 space-y-2.5 rounded-lg border border-[#242424] bg-[#0B0B0B] p-4">
@@ -449,22 +433,13 @@ export function KhumsTaxTab({
                 ? "Marja': Grand Ayatollah al-Sistani · TRA Jurisdiction"
                 : 'Tanzania Revenue Authority (TRA) Jurisdiction'}
             </p>
-            <p className="mt-0.5">All obligations calculated strictly in Tanzanian Shillings (TZS).</p>
+            <p className="mt-0.5">
+              Student allowances, stipends &amp; HESLB loans are not taxed as PAYE salary.
+            </p>
           </div>
-          <label className="flex min-h-[42px] w-full cursor-pointer items-center gap-2.5 rounded-md border border-[#282828] bg-[#0B0B0B] px-3 text-xs text-[#D4D4D4] sm:h-9 sm:min-h-0 sm:w-auto">
-            <input
-              type="checkbox"
-              checked={khumsEnabled}
-              onChange={(e) => void onToggleKhums(e.target.checked)}
-              className="h-4 w-4 accent-[#C1121F] sm:h-3.5 sm:w-3.5"
-            />
-            <span className="whitespace-nowrap">
-              {t.khumsToggleLabel} {khumsEnabled ? t.khumsOn : t.khumsOff}
-            </span>
-          </label>
         </div>
 
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2.5">
+        <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2.5">
           <button
             type="button"
             onClick={handlePrefill}

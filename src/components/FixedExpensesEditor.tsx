@@ -96,7 +96,7 @@ export function FixedExpensesEditor({ items, onChange }: FixedExpensesEditorProp
                   value={row.description}
                   maxLength={120}
                   onChange={(e) => updateRow(idx, { description: e.target.value })}
-                  placeholder="Expense name (e.g., Rent)"
+                  placeholder="Expense name (e.g., Hostel, Meals)"
                   className="h-10 min-w-0 flex-1 rounded border border-[#262626] bg-[#121212] px-3 text-base text-white placeholder-[#5C5C5C] focus:border-[#C1121F] focus:outline-none"
                 />
                 <button
@@ -178,7 +178,7 @@ export function FixedExpensesEditor({ items, onChange }: FixedExpensesEditorProp
                       value={row.description}
                       maxLength={120}
                       onChange={(e) => updateRow(idx, { description: e.target.value })}
-                      placeholder="e.g., Rent, Water, Transport..."
+                      placeholder="e.g., Hostel, Meals, Daladala, Data..."
                       className="h-8 w-full rounded border border-[#262626] bg-[#121212] px-2.5 text-xs text-white placeholder-[#5C5C5C] focus:border-[#C1121F] focus:outline-none"
                     />
                   </td>

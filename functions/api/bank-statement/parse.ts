@@ -3,21 +3,33 @@ import { errorResponse, jsonResponse, readJsonBody, type PagesContext } from '..
 import { todayIso } from '../../_shared/market';
 
 const STATEMENT_CATEGORIES = new Set([
+  'Allowance / Stipend',
+  'HESLB / Scholarship',
+  'Part-time / Freelance',
+  'Business / Side hustle',
   'Salary',
   'Business income',
   'Gifts received',
   'Investment income',
   'Other income',
   'Investment sale',
+  'Hostel / Rent',
   'Rent',
+  'Food & meals',
   'Food & groceries',
   'Transport',
+  'Data & WiFi',
+  'Tuition & fees',
+  'Books & supplies',
+  'Utilities',
   'Utilities & data',
   'Education',
   'Health',
+  'Social & outings',
   'Charity',
   'Family support',
   'Loan repayment',
+  'Savings / Investment',
   'Investment purchase',
   'Other',
 ]);
@@ -152,7 +164,7 @@ Extract every transaction or financial position from the provided bank, mobile m
      * "investing": Purchases or sales of stocks (DSE/global), UTT AMIS funds, ETFs, bonds, land/property deposits.
      * "financing": Loan repayments, loan disbursements received, credit repayments, owner drawings/capital.
    - direction: "income" for credits/deposits/inflows, "expense" for debits/withdrawals/payments/charges.
-   - category MUST be chosen from: Salary, Business income, Gifts received, Investment income, Other income, Investment sale, Rent, Food & groceries, Transport, Utilities & data, Education, Health, Charity, Family support, Loan repayment, Investment purchase, Other.
+   - category MUST be chosen from: Allowance / Stipend, HESLB / Scholarship, Part-time / Freelance, Business / Side hustle, Gifts received, Investment income, Other income, Investment sale, Hostel / Rent, Food & meals, Transport, Data & WiFi, Tuition & fees, Books & supplies, Utilities, Health, Social & outings, Charity, Loan repayment, Savings / Investment, Other.
 2. targetSection = "holding": ONLY when the statement explicitly represents a custody/brokerage/UTT AMIS holding purchase or position with clear units and unit cost (set holdingSymbol, holdingKind, holdingUnits, holdingCost, holdingSource). If it's a normal bank transfer to a broker with no unit count, keep it in "cashflow" with activity="investing" and category="Investment purchase".
 3. targetSection = "current_asset" / "current_liability" / "longterm_asset" / "longterm_liability": ONLY if the document explicitly lists ending receivables, payables, loans, or asset balances rather than cash movement lines.
 4. All amounts MUST be positive numbers in TZS (convert/note in description if another currency appears, e.g., using ~2,650 TZS/USD if no statement FX rate is shown).

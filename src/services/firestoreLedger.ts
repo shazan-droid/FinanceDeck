@@ -701,7 +701,7 @@ export async function loadFullFinanceState(
       settings = {
         currency: 'TZS',
         language: g.language === 'sw' ? 'sw' : 'en',
-        target: Number(g.target) > 0 ? Number(g.target) : 100000000,
+        target: Number(g.target) > 0 ? Number(g.target) : 5000000,
         autoRefreshOnOpen: Boolean(g.autoRefreshOnOpen ?? true),
         onboardingCompleted:
           typeof g.onboardingCompleted === 'boolean' ? g.onboardingCompleted : false,
@@ -715,7 +715,7 @@ export async function loadFullFinanceState(
       settings = {
         currency: 'TZS',
         language: preferredLanguage,
-        target: 100000000,
+        target: 5000000,
         autoRefreshOnOpen: true,
         onboardingCompleted: false,
         khumsEnabled: true,

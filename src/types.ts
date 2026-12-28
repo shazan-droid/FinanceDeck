@@ -119,13 +119,13 @@ export interface MonthlyFixedExpense {
 }
 
 export const DEFAULT_FIXED_EXPENSE_TEMPLATE: MonthlyFixedExpense[] = [
-  { id: 'rent', category: 'Rent', description: 'Rent', amount: 0 },
-  { id: 'water', category: 'Utilities & data', description: 'Water', amount: 0 },
-  { id: 'luku', category: 'Utilities & data', description: 'Luku', amount: 0 },
-  { id: 'gym', category: 'Health', description: 'Gym', amount: 0 },
-  { id: 'food', category: 'Food & groceries', description: 'Food + Fruits', amount: 0 },
-  { id: 'wifi', category: 'Utilities & data', description: 'WiFi', amount: 0 },
-  { id: 'maid', category: 'Other', description: 'Maid', amount: 0 },
+  { id: 'hostel', category: 'Hostel / Rent', description: 'Hostel / Rent', amount: 0 },
+  { id: 'food', category: 'Food & meals', description: 'Meals & groceries', amount: 0 },
+  { id: 'transport', category: 'Transport', description: 'Daladala / Bolt / transport', amount: 0 },
+  { id: 'data', category: 'Data & WiFi', description: 'Data bundle & WiFi', amount: 0 },
+  { id: 'utilities', category: 'Utilities', description: 'Luku & water', amount: 0 },
+  { id: 'supplies', category: 'Books & supplies', description: 'Printing & study supplies', amount: 0 },
+  { id: 'personal', category: 'Health', description: 'Personal & gym', amount: 0 },
 ];
 
 export type AppLanguage = 'en' | 'sw';
@@ -237,8 +237,10 @@ export interface RefreshPricesResponse {
 }
 
 export const INCOME_CATEGORIES = [
-  'Salary',
-  'Business income',
+  'Allowance / Stipend',
+  'HESLB / Scholarship',
+  'Part-time / Freelance',
+  'Business / Side hustle',
   'Gifts received',
   'Investment income',
   'Other income',
@@ -246,16 +248,18 @@ export const INCOME_CATEGORIES = [
 ] as const;
 
 export const EXPENSE_CATEGORIES = [
-  'Rent',
-  'Food & groceries',
+  'Hostel / Rent',
+  'Food & meals',
   'Transport',
-  'Utilities & data',
-  'Education',
+  'Data & WiFi',
+  'Tuition & fees',
+  'Books & supplies',
+  'Utilities',
   'Health',
+  'Social & outings',
   'Charity',
-  'Family support',
   'Loan repayment',
-  'Investment purchase',
+  'Savings / Investment',
 ] as const;
 
 export const TRANSACTION_CATEGORIES = [

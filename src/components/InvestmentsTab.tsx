@@ -591,7 +591,7 @@ export function InvestmentsTab({
               ))}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 onClick={() => void onRefreshPrices()}
@@ -613,7 +613,7 @@ export function InvestmentsTab({
               <button
                 type="button"
                 onClick={openAddHolding}
-                className="col-span-2 inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#C1121F] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#D91A28] sm:col-span-1 sm:min-h-0"
+                className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#C1121F] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#D91A28] min-[400px]:col-span-2 sm:col-span-1 sm:min-h-0"
               >
                 <Plus className="h-3.5 w-3.5" />
                 {t.addHolding}
@@ -639,8 +639,8 @@ export function InvestmentsTab({
           </div>
         ) : (
           <>
-            {/* Mobile stacked holdings */}
-            <div className="divide-y divide-[#1E1E1E] md:hidden">
+            {/* Mobile & Tablet stacked holdings */}
+            <div className="divide-y divide-[#1E1E1E] lg:hidden">
               {filteredHoldings.map((h) => {
                 const effectivePrice = h.price > 0 ? h.price : h.cost;
                 const marketValue = h.units * effectivePrice;
@@ -719,7 +719,7 @@ export function InvestmentsTab({
             </div>
 
             {/* Desktop holdings table */}
-            <div className="hidden overflow-x-auto md:block">
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#C1121F]/70 bg-[#0E0E0E] text-xs font-semibold text-[#9A9A9A]">
@@ -857,8 +857,8 @@ export function InvestmentsTab({
           </div>
         ) : (
           <>
-            {/* Mobile indicator list */}
-            <div className="divide-y divide-[#1E1E1E] md:hidden">
+            {/* Mobile & Tablet indicator list */}
+            <div className="divide-y divide-[#1E1E1E] lg:hidden">
               {indicators.map((ind) => (
                 <div key={ind.id} className="flex items-start justify-between gap-3 px-4 py-3.5">
                   <div className="min-w-0 flex-1">
@@ -896,7 +896,7 @@ export function InvestmentsTab({
             </div>
 
             {/* Desktop indicator table */}
-            <div className="hidden overflow-x-auto md:block">
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#C1121F]/70 bg-[#0E0E0E] text-xs font-semibold text-[#9A9A9A]">

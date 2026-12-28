@@ -138,6 +138,10 @@ export default function App() {
   const [signingIn, setSigningIn] = useState(false);
 
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [quickTxAction, setQuickTxAction] = useState<{
+    direction: 'expense' | 'income';
+    nonce: number;
+  } | null>(null);
   const [state, setState] = useState<FinanceState | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -1099,16 +1103,16 @@ export default function App() {
   const currentTab: TabKey = activeTab === 'admin' && !isAdmin ? 'overview' : activeTab;
 
   return (
-    <div className="min-h-screen bg-[#0B0B0B] text-[#F2F2F2]">
-      {/* 3-Zone Top Bar Contract (Desktop inline nav; Mobile compact actions) */}
-      <header className="border-b border-[#222222] bg-[#0B0B0B]">
-        <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-2 px-4 py-3 sm:gap-6 sm:px-6 sm:py-3.5">
+    <div className="px-safe min-h-screen bg-[#0B0B0B] text-[#F2F2F2]">
+      {/* 3-Zone Top Bar Contract (Desktop inline nav at lg+; Mobile/Tablet bottom bar) */}
+      <header className="pt-safe sticky top-0 z-30 border-b border-[#222222] bg-[#0B0B0B]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-2 px-4 py-2.5 sm:gap-4 sm:px-7 sm:py-3.5 lg:px-10">
           {/* Zone 1: Single-element brand wordmark */}
-          <span className="shrink-0 whitespace-nowrap text-sm font-bold tracking-[0.16em] text-[#C1121F] sm:text-base sm:tracking-[0.18em]">
+          <span className="shrink-0 whitespace-nowrap text-xs font-bold tracking-[0.12em] text-[#C1121F] min-[380px]:text-sm sm:text-base sm:tracking-[0.18em]">
             FINANCEDESK
           </span>
 
-          {/* Zone 2: Concise single-line tab links (hidden on mobile; bottom bar takes over) */}
+          {/* Zone 2: Concise single-line tab links (lg+ desktop; bottom bar handles phone & tablet) */}
           {showOnboarding ? (
             <span className="hidden whitespace-nowrap text-xs font-medium text-[#9A9A9A] sm:inline-block">
               {t.workspaceSetup}
@@ -1116,7 +1120,7 @@ export default function App() {
           ) : (
             <nav
               aria-label="Primary sections"
-              className="hidden items-center gap-5 overflow-x-auto md:flex lg:gap-6"
+              className="hidden items-center gap-4 overflow-x-auto lg:flex xl:gap-6"
             >
               {navTabs.map((tab) => {
                 const isActive = currentTab === tab.key;
@@ -1139,11 +1143,11 @@ export default function App() {
           )}
 
           {/* Zone 3: Active account + Pro upgrade + Refresh + Sign out */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {currentUser.email && (
               <span
                 title={`Signed in as ${currentUser.email}`}
-                className="hidden max-w-[160px] truncate text-xs text-[#9A9A9A] xl:inline-block"
+                className="hidden max-w-[150px] truncate text-xs text-[#9A9A9A] xl:inline-block"
               >
                 {currentUser.email}
               </span>
@@ -1152,11 +1156,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => openUpgradeModal()}
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#C1121F] bg-[#19090B] px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#C1121F] sm:min-h-0 sm:px-3"
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#C1121F] bg-[#19090B] px-2 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#C1121F] sm:min-h-0 sm:px-3 sm:text-xs"
               >
                 <Crown className="h-3.5 w-3.5 text-[#C1121F]" />
                 <span className="hidden sm:inline">{t.upgradeCta}</span>
-                <span className="sm:hidden">$5 Pro</span>
+                <span className="sm:hidden">$5</span>
               </button>
             )}
             {state && isPro && (
@@ -1180,13 +1184,16 @@ export default function App() {
                 type="button"
                 onClick={() => void handleRefreshPrices()}
                 disabled={refreshingPrices}
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-[#C1121F] px-2.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#D91A28] disabled:opacity-50 sm:min-h-0 sm:gap-2 sm:px-3.5"
+                aria-label={t.refreshPrices}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-[#C1121F] px-2 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#D91A28] disabled:opacity-50 sm:min-h-0 sm:gap-2 sm:px-3.5 sm:py-2"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshingPrices ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">
                   {refreshingPrices ? t.updating : t.refreshPrices}
                 </span>
-                <span className="sm:hidden">{refreshingPrices ? '...' : t.refreshShort}</span>
+                <span className="hidden min-[400px]:inline sm:hidden">
+                  {refreshingPrices ? '...' : t.refreshShort}
+                </span>
               </button>
             )}
             <button
@@ -1194,7 +1201,7 @@ export default function App() {
               onClick={() => void handleSignOut()}
               title={`Signed in as ${currentUser.email} — Click to switch or sign out`}
               aria-label="Sign out"
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#2C2C2C] px-2.5 py-2 text-xs font-medium text-[#CCCCCC] transition-colors hover:border-[#C1121F] hover:text-white sm:min-h-0 sm:px-3"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#2C2C2C] px-2 py-1.5 text-xs font-medium text-[#CCCCCC] transition-colors hover:border-[#C1121F] hover:text-white sm:min-h-0 sm:px-3 sm:py-2"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t.signOut}</span>
@@ -1203,7 +1210,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1380px] px-4 py-4 pb-24 sm:px-6 sm:py-6 md:pb-8">
+      <main className="mx-auto max-w-[1380px] px-4 py-4 pb-24 sm:px-7 sm:py-6 lg:px-10 lg:pb-8">
         {inactivityWarningSeconds !== null && (
           <div
             role="alert"
@@ -1257,6 +1264,7 @@ export default function App() {
             userEmail={currentUser.email || ''}
             state={state}
             language={activeLanguage}
+            isInitialSetup={!state.settings.onboardingCompleted}
             onLanguageChange={(lang) => saveSettings({ language: lang })}
             onCompleteOnboarding={handleCompleteOnboarding}
             onSkipOnboarding={handleSkipOnboarding}
@@ -1274,6 +1282,10 @@ export default function App() {
                 onToDateChange={setToDate}
                 onSaveSettings={saveSettings}
                 onNavigateTab={setActiveTab}
+                onQuickAddTransaction={(direction) => {
+                  setQuickTxAction({ direction, nonce: Date.now() });
+                  setActiveTab('working-capital');
+                }}
                 onOpenStatementImport={() => setStatementModalOpen(true)}
                 onOpenSetup={() => setReopenOnboarding(true)}
                 onRequirePro={(feature) => openUpgradeModal(feature)}
@@ -1284,6 +1296,7 @@ export default function App() {
               <WorkingCapitalTab
                 state={state}
                 language={activeLanguage}
+                quickAction={quickTxAction}
                 onSaveBalance={saveBalance}
                 onDeleteBalance={deleteBalance}
                 onTransferBanks={transferBetweenBanks}
@@ -1328,7 +1341,6 @@ export default function App() {
                 state={state}
                 language={activeLanguage}
                 onSaveConfig={saveKhumsTaxConfig}
-                onToggleKhums={(enabled) => saveSettings({ khumsEnabled: enabled })}
                 onRequirePro={(feature) => openUpgradeModal(feature)}
               />
             )}
@@ -1349,13 +1361,13 @@ export default function App() {
         ) : null}
       </main>
 
-      {/* Mobile Bottom Thumb-Zone Navigation */}
+      {/* Mobile & Tablet Bottom Thumb-Zone Navigation */}
       {!showOnboarding && (
         <nav
           aria-label="Mobile sections"
-          className="pb-safe fixed right-0 bottom-0 left-0 z-40 border-t border-[#222222] bg-[#0B0B0B]/95 backdrop-blur-md md:hidden"
+          className="pb-safe fixed right-0 bottom-0 left-0 z-40 border-t border-[#222222] bg-[#0B0B0B]/95 backdrop-blur-md lg:hidden"
         >
-          <div className={`grid h-16 ${navTabs.length === 6 ? 'grid-cols-6' : 'grid-cols-5'}`}>
+          <div className={`mx-auto grid h-16 max-w-3xl px-2 sm:px-4 ${navTabs.length === 6 ? 'grid-cols-6' : 'grid-cols-5'}`}>
             {navTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = currentTab === tab.key;
@@ -1364,15 +1376,15 @@ export default function App() {
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveTab(tab.key)}
-                  className={`relative flex min-h-[44px] flex-col items-center justify-center gap-1 px-1 text-[10px] font-medium transition-colors ${
+                  className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-[10px] font-medium transition-colors sm:text-[11px] ${
                     isActive ? 'text-white' : 'text-[#8A8A8A] hover:text-[#D4D4D4]'
                   }`}
                 >
                   {isActive && (
-                    <span className="absolute top-0 right-3 left-3 h-0.5 rounded-full bg-[#C1121F]" />
+                    <span className="absolute top-0 right-2 left-2 h-0.5 rounded-full bg-[#C1121F] sm:right-4 sm:left-4" />
                   )}
-                  <Icon className={`h-4 w-4 ${isActive ? 'text-[#C1121F]' : ''}`} />
-                  <span className="max-w-full truncate">{tab.mobileLabel}</span>
+                  <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#C1121F]' : ''}`} />
+                  <span className="w-full truncate text-center leading-tight">{tab.mobileLabel}</span>
                 </button>
               );
             })}

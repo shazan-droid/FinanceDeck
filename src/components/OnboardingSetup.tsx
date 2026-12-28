@@ -16,6 +16,7 @@ interface OnboardingSetupProps {
   userEmail: string;
   state: FinanceState;
   language: AppLanguage;
+  isInitialSetup?: boolean;
   onLanguageChange: (lang: AppLanguage) => Promise<void> | void;
   onCompleteOnboarding: (payload: {
     language: AppLanguage;
@@ -33,6 +34,7 @@ export function OnboardingSetup({
   userEmail,
   state,
   language,
+  isInitialSetup = true,
   onLanguageChange,
   onCompleteOnboarding,
   onSkipOnboarding,
@@ -43,7 +45,7 @@ export function OnboardingSetup({
 
   const [khumsEnabled, setKhumsEnabled] = useState<boolean>(state.settings.khumsEnabled);
   const [targetInput, setTargetInput] = useState<string>(
-    String(state.settings.target > 0 ? state.settings.target : 100000000)
+    String(state.settings.target > 0 ? state.settings.target : 5000000)
   );
   const [fixedExpenses, setFixedExpenses] = useState<MonthlyFixedExpense[]>(() => {
     const existing = state.settings.monthlyFixedExpenses;
@@ -170,45 +172,49 @@ export function OnboardingSetup({
         </div>
       </section>
 
-      {/* Section 2: Khums Toggle & Net Worth Goal */}
+      {/* Section 2: Savings Goal (and Khums Toggle during initial setup only) */}
       <section className="rounded-lg border border-[#242424] bg-[#121212] p-4 sm:p-5">
-        <h2 className="text-sm font-semibold text-white">{t.setupSec1Title}</h2>
+        <h2 className="text-sm font-semibold text-white">
+          {isInitialSetup ? t.setupSec1Title : t.targetLabel}
+        </h2>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
-          <div className="flex flex-col justify-between gap-4 rounded-md border border-[#242424] bg-[#0B0B0B] p-4">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium text-white">{t.khumsTitle}</p>
-                <p className="mt-1 text-xs leading-relaxed text-[#9A9A9A]">
-                  {khumsEnabled ? t.khumsEnabledDesc : t.khumsDisabledDesc}
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={khumsEnabled}
-                aria-label={t.khumsToggleLabel}
-                onClick={() => setKhumsEnabled((prev) => !prev)}
-                className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[#C1121F] ${
-                  khumsEnabled
-                    ? 'border-[#C1121F] bg-[#C1121F]'
-                    : 'border-[#333333] bg-[#1A1A1A]'
-                }`}
-              >
-                <span
-                  className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${
-                    khumsEnabled ? 'translate-x-7' : 'translate-x-1'
+        <div className={`mt-4 grid grid-cols-1 gap-4 sm:gap-5 ${isInitialSetup ? 'md:grid-cols-2' : ''}`}>
+          {isInitialSetup && (
+            <div className="flex flex-col justify-between gap-4 rounded-md border border-[#242424] bg-[#0B0B0B] p-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium text-white">{t.khumsTitle}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#9A9A9A]">
+                    {khumsEnabled ? t.khumsEnabledDesc : t.khumsDisabledDesc}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={khumsEnabled}
+                  aria-label={t.khumsToggleLabel}
+                  onClick={() => setKhumsEnabled((prev) => !prev)}
+                  className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[#C1121F] ${
+                    khumsEnabled
+                      ? 'border-[#C1121F] bg-[#C1121F]'
+                      : 'border-[#333333] bg-[#1A1A1A]'
                   }`}
-                />
-              </button>
+                >
+                  <span
+                    className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${
+                      khumsEnabled ? 'translate-x-7' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+              <div className="text-xs text-[#8A8A8A]">
+                {t.statusLabel}{' '}
+                <span className={khumsEnabled ? 'font-semibold text-emerald-400' : 'font-semibold text-[#D4D4D4]'}>
+                  {khumsEnabled ? t.khumsStatusOn : t.khumsStatusOff}
+                </span>
+              </div>
             </div>
-            <div className="text-xs text-[#8A8A8A]">
-              {t.statusLabel}{' '}
-              <span className={khumsEnabled ? 'font-semibold text-emerald-400' : 'font-semibold text-[#D4D4D4]'}>
-                {khumsEnabled ? t.khumsStatusOn : t.khumsStatusOff}
-              </span>
-            </div>
-          </div>
+          )}
 
           <div className="flex flex-col justify-between gap-3 rounded-md border border-[#242424] bg-[#0B0B0B] p-4">
             <div>
@@ -227,7 +233,7 @@ export function OnboardingSetup({
                 if (!/^[0-9,]*\.?[0-9]*$/.test(raw)) return;
                 setTargetInput(raw);
               }}
-              placeholder="100000000"
+              placeholder="5000000"
               className="font-mono-nums h-11 w-full rounded-md border border-[#2A2A2A] bg-[#121212] px-3 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-10 sm:text-sm"
             />
           </div>

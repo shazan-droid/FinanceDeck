@@ -7,7 +7,7 @@ export interface KpiItem {
 
 export function KpiStrip({ items }: { items: KpiItem[] }) {
   return (
-    <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+    <section className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 min-[380px]:gap-3 sm:gap-4 lg:grid-cols-4">
       {items.map((item) => {
         const valueColor =
           item.tone === 'positive'
@@ -23,7 +23,7 @@ export function KpiStrip({ items }: { items: KpiItem[] }) {
           >
             <p className="truncate text-[11px] font-medium text-[#8A8A8A] sm:text-xs">{item.label}</p>
             <p
-              className={`font-mono-nums mt-1 break-words text-[15px] leading-snug font-semibold tracking-tight sm:mt-1.5 sm:text-xl ${valueColor}`}
+              className={`font-mono-nums mt-1 break-words text-base leading-tight font-semibold tracking-tight min-[380px]:text-[15px] sm:mt-1.5 sm:text-lg xl:text-xl ${valueColor}`}
             >
               {item.value}
             </p>

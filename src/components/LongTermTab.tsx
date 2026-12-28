@@ -127,13 +127,14 @@ export function LongTermTab({ state, language, onSaveBalance, onDeleteBalance }:
       <KpiStrip
         items={[
           {
-            label: 'Long-term assets',
+            label: 'Bigger assets',
             value: formatShillings(snapshot.la, currency),
-            sublabel: `Includes ${formatShillings(snapshot.port, currency)} portfolio`,
+            sublabel: `Includes ${formatShillings(snapshot.port, currency)} invested`,
           },
           {
-            label: 'Long-term liabilities',
+            label: 'Long-term loans',
             value: formatShillings(snapshot.ll, currency),
+            sublabel: 'e.g., HESLB or personal loans',
           },
           {
             label: t.kpiNetWorth,
@@ -141,9 +142,9 @@ export function LongTermTab({ state, language, onSaveBalance, onDeleteBalance }:
             tone: snapshot.nw > 0 ? 'positive' : snapshot.nw < 0 ? 'negative' : 'default',
           },
           {
-            label: 'Debt to assets',
+            label: 'Debt vs assets',
             value: debtToAssets,
-            sublabel: 'Total liabilities / total assets',
+            sublabel: 'Total loans / total assets',
           },
         ]}
       />
@@ -169,20 +170,20 @@ export function LongTermTab({ state, language, onSaveBalance, onDeleteBalance }:
         {longTermItems.length === 0 ? (
           <div className="px-5 py-10 text-center">
             <p className="text-sm text-[#9A9A9A]">
-              No manual long-term property, loan, or equity entries yet.
+              No laptops, deposits, or student loans (like HESLB) recorded yet.
             </p>
             <button
               type="button"
               onClick={openAdd}
               className="mt-3 min-h-[40px] rounded-md border border-[#303030] px-4 py-2 text-xs font-medium text-white transition-colors hover:border-[#C1121F]"
             >
-              Add Long-Term Entry
+              Add Asset or Loan
             </button>
           </div>
         ) : (
           <>
-            {/* Mobile stacked list */}
-            <div className="divide-y divide-[#1E1E1E] md:hidden">
+            {/* Mobile & Tablet stacked list */}
+            <div className="divide-y divide-[#1E1E1E] lg:hidden">
               {longTermItems.map((row) => (
                 <div key={row.id} className="flex items-start justify-between gap-3 px-4 py-3.5">
                   <div className="min-w-0 flex-1">
@@ -220,7 +221,7 @@ export function LongTermTab({ state, language, onSaveBalance, onDeleteBalance }:
             </div>
 
             {/* Desktop table */}
-            <div className="hidden overflow-x-auto md:block">
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#C1121F]/70 bg-[#0E0E0E] text-xs font-semibold text-[#9A9A9A]">
@@ -348,7 +349,7 @@ export function LongTermTab({ state, language, onSaveBalance, onDeleteBalance }:
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Land plot"
+                placeholder="e.g., HESLB loan, Laptop, Phone, Hostel deposit"
                 className="h-10 rounded-md border border-[#2A2A2A] bg-[#0B0B0B] px-3 text-base text-white focus:border-[#C1121F] focus:outline-none sm:h-9 sm:text-sm"
               />
             </label>

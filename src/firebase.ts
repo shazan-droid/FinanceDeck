@@ -301,7 +301,7 @@ export async function loadStateFromFirestore(user: User): Promise<FirestoreResto
         settings = {
           currency: 'TZS',
           language: g.language === 'sw' ? 'sw' : 'en',
-          target: Number(g.target) > 0 ? Number(g.target) : 100000000,
+          target: Number(g.target) > 0 ? Number(g.target) : 5000000,
           autoRefreshOnOpen: Boolean(g.autoRefreshOnOpen ?? true),
           onboardingCompleted:
             typeof g.onboardingCompleted === 'boolean' ? g.onboardingCompleted : true,
@@ -315,7 +315,7 @@ export async function loadStateFromFirestore(user: User): Promise<FirestoreResto
         settings = {
           currency: 'TZS',
           language: 'en',
-          target: 100000000,
+          target: 5000000,
           autoRefreshOnOpen: true,
           onboardingCompleted: false,
           khumsEnabled: true,
@@ -491,7 +491,7 @@ export async function syncStateToFirestore(user: User, state: FinanceState): Pro
     const genPayload = {
       currency: 'TZS' as const,
       language: state.settings.language === 'sw' ? 'sw' : 'en',
-      target: Number(state.settings.target) > 0 ? Number(state.settings.target) : 100000000,
+      target: Number(state.settings.target) > 0 ? Number(state.settings.target) : 5000000,
       autoRefreshOnOpen: Boolean(state.settings.autoRefreshOnOpen),
       onboardingCompleted: Boolean(state.settings.onboardingCompleted),
       khumsEnabled: Boolean(state.settings.khumsEnabled),

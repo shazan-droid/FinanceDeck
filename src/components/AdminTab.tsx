@@ -321,7 +321,7 @@ export function AdminTab({
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2 min-[380px]:gap-3 sm:gap-4 lg:grid-cols-4">
         <div className="rounded-lg border border-[#242424] bg-[#121212] p-4">
           <p className="text-xs text-[#9A9A9A]">{t.adminTotalUsers}</p>
           <p className="font-mono-nums mt-2 text-2xl font-bold text-white">{counts.total}</p>
@@ -414,7 +414,7 @@ export function AdminTab({
                 value={paymentInstructions}
                 onChange={(e) => setPaymentInstructions(e.target.value)}
                 placeholder={t.adminInstructionsPlaceholder}
-                className="rounded-md border border-[#2A2A2A] bg-[#0B0B0B] p-3 text-sm text-white placeholder-[#5C5C5C] focus:border-[#C1121F] focus:outline-none"
+                className="rounded-md border border-[#2A2A2A] bg-[#0B0B0B] p-3 text-base text-white placeholder-[#5C5C5C] focus:border-[#C1121F] focus:outline-none sm:text-sm"
               />
             </label>
 

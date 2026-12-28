@@ -86,33 +86,33 @@ export const REPORT_DEFINITIONS: Array<{
 }> = [
   {
     key: 'balance_sheet',
-    title: 'Balance Sheet',
-    description: 'Assets, liabilities & net worth as at end date',
+    title: 'Net Worth Summary',
+    description: 'Cash, assets, loans & net worth as at end date',
   },
   {
     key: 'income_statement',
-    title: 'Income Statement & Expense Pie',
-    description: 'Operating inflows, expenses & pie chart for period',
+    title: 'Spending Breakdown & Pie',
+    description: 'Income, expenses & category chart for period',
   },
   {
     key: 'cash_flow',
-    title: 'Cash Flow Statement',
-    description: 'Operating, investing & financing cash movements',
+    title: 'Cash Flow Log',
+    description: 'Money in and out grouped by activity',
   },
   {
     key: 'equity',
-    title: 'Statement of Equity',
-    description: 'Period equity bridge, net worth & progress vs target',
+    title: 'Goal Progress Report',
+    description: 'Period change & progress toward your savings goal',
   },
   {
     key: 'notes',
-    title: 'Financial Notes',
-    description: 'Period burn, working capital, runway & benchmarks',
+    title: 'Runway & Budget Notes',
+    description: 'Monthly burn rate, cash runway & highlights',
   },
   {
     key: 'portfolio',
-    title: 'Investment Portfolio',
-    description: 'DSE stocks, ETFs, bonds & UTT AMIS holdings as at end date',
+    title: 'Investments Summary',
+    description: 'DSE stocks, ETFs, bonds & UTT AMIS holdings',
   },
 ];
 
